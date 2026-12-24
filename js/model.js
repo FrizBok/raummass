@@ -3,6 +3,8 @@
 const RM = globalThis.RM ??= {};
 const id = () => Math.random().toString(36).slice(2, 10);
 const STD = { door: { w: 0.9, h: 2, sill: 0 }, window: { w: 1.2, h: 1.2, sill: 0.9 }, stage: { w: 6, d: 4, h: 0.6 }, height: 2.5, stair: { w: 1 } };
+// Objekte für den Plan: Name, Breite, Tiefe, Höhe, rund?
+const OBJECTS = { table: ['Tisch', 1.8, 0.8, 0.75], chair: ['Stuhl', 0.5, 0.5, 0.9], high: ['Stehtisch', 0.8, 0.8, 1.1, true], column: ['Säule', 0.4, 0.4, 3, true], speaker: ['Lautsprecher', 0.6, 0.6, 1.6], desk: ['Technikpult', 2, 0.8, 0.9], truss: ['Traverse', 6, 0.3, 0.3], cabinet: ['Schrank', 1, 0.6, 2], sofa: ['Sofa', 2, 0.9, 0.8], radiator: ['Heizkörper', 1.2, 0.15, 0.6], box: ['Objekt', 1, 1, 1] };
 const SIDES = { front: 'vorne', left: 'links', right: 'rechts', back: 'hinten' };
 
 const mkRoom = (defs, turns) => ({
@@ -24,7 +26,8 @@ function fromPoints(p) {
   return r;
 }
 const mkStage = (n = 1) => ({ id: id(), name: n > 1 ? 'Bühne ' + n : 'Bühne', w: null, d: null, h: null, clear: null, x: null, y: null, rot: 0, podeste: true, stairs: [] });
-const mkArea = (name, room, stages = []) => ({ id: id(), name, room, stages });
+const mkArea = (name, room, stages = []) => ({ id: id(), name, room, stages, objects: [], photos: [], note: '', sheet: [] });
+const mkObject = kind => ({ id: id(), kind, name: OBJECTS[kind][0], w: null, d: null, h: null, x: null, y: null, rot: 0 });
 const mkProject = name => ({ id: id(), name, changed: Date.now(), areas: [] });
 
 // Geladene Dateien: nur bekannte Felder, nur plausible Zahlen
@@ -51,6 +54,10 @@ function clean(p) {
     id: id(), name: str(p.name, 'Projekt'), changed: num(p.changed, 0, 1e14) ?? Date.now(),
     areas: arr(p.areas).filter(a => a && typeof a === 'object').map((a, i) => ({
       id: id(), name: str(a.name, 'Bereich ' + (i + 1)), room: cleanRoom(a.room),
+      note: typeof a.note === 'string' ? a.note.slice(0, 5000) : '',
+      objects: arr(a.objects).filter(o => typeof o?.kind === 'string' && Object.hasOwn(OBJECTS, o.kind)).map(o => ({ id: id(), kind: o.kind, name: str(o.name, OBJECTS[o.kind][0]), w: pos(o.w), d: pos(o.d), h: pos(o.h), x: num(o.x, -1000), y: num(o.y, -1000), rot: num(o.rot, 0, 359) ?? 0 })),
+      photos: arr(a.photos).filter(f => /^b[a-z0-9]{8,30}$/.test(f?.img)).map(f => ({ id: id(), img: f.img, name: str(f.name, 'Foto'), w: num(f.w, 1, 10000) ?? 4, h: num(f.h, 1, 10000) ?? 3, marks: arr(f.marks).filter(m => [m?.a, m?.b].every(q => Array.isArray(q) && num(q[0], 0, 1) != null && num(q[1], 0, 1) != null)).map(m => ({ a: [m.a[0], m.a[1]], b: [m.b[0], m.b[1]], len: pos(m.len) })) })),
+      sheet: (Array.isArray(a.sheet) ? a.sheet : []).slice(0, 500).filter(v => num(v?.value, -1e6, 1e6) != null).map(v => ({ t: num(v.t, 0, 1e14) ?? 0, kind: str(v.kind, 'Länge'), value: v.value, unit: ['m', 'm²', 'm³', '°'].includes(v.unit) ? v.unit : 'm', isLength: !!v.isLength, label: str(v.label, '') })),
       stages: arr(a.stages).filter(s => s && typeof s === 'object').map(s => ({
         id: id(), name: str(s.name, 'Bühne'), w: pos(s.w), d: pos(s.d), h: pos(s.h), clear: pos(s.clear),
         x: num(s.x, -1000), y: num(s.y, -1000), rot: [0, 90, 180, 270].includes(s.rot) ? s.rot : 0, podeste: s.podeste !== false,
@@ -79,12 +86,16 @@ function targets(a) {
     if (r) t.push({ path: `stages.${i}.x`, label: `${s.name} Abstand links`, group: 'place' }, { path: `stages.${i}.y`, label: `${s.name} Abstand oben`, group: 'place' });
     s.stairs.forEach((_, j) => t.push({ path: `stages.${i}.stairs.${j}.w`, label: `${s.name} Treppe ${j + 1} Breite`, group: 'stage' }, { path: `stages.${i}.stairs.${j}.off`, label: `${s.name} Treppe ${j + 1} Abstand`, group: 'place' }));
   });
+  a.objects.forEach((o, i) => { for (const [k, l] of [['w', 'Breite'], ['d', 'Tiefe'], ['h', 'Höhe'], ['x', 'Abstand links'], ['y', 'Abstand oben']]) t.push({ path: `objects.${i}.${k}`, label: `${o.name} ${l}`, group: 'place' }); });
+  a.photos.forEach((f, i) => f.marks.forEach((_, j) => t.push({ path: `photos.${i}.marks.${j}.len`, label: `${f.name}, Maß ${j + 1}`, group: 'photo' })));
   return t;
 }
 const get = (o, path) => path.split('.').reduce((x, k) => x?.[k], o);
 function set(o, path, v) { const k = path.split('.'), l = k.pop(); const t = k.reduce((x, y) => x?.[y], o); if (t) t[l] = v; }
 // Nächstes leeres Feld. Steht die Raumform fest, werden restliche Wände übersprungen.
 function next(a, path) {
+  const own = path.match(/^(objects|photos)\.\d+\./)?.[0]; // Objekte und Fotos: im selben Element bleiben
+  if (own) { const l = targets(a).filter(x => x.path.startsWith(own) && !/\.[xy]$/.test(x.path)); return l.slice(l.findIndex(x => x.path === path) + 1).find(x => get(a, x.path) == null)?.path ?? null; }
   const t = targets(a), i = t.findIndex(x => x.path === path), done = a.room && !RM.solve(a.room).missing;
   const open = x => get(a, x.path) == null && x.group !== 'place' && !(done && (x.group === 'wall' || x.group === 'diag'));
   return ([...t.slice(i + 1), ...t.slice(0, Math.max(i, 0))].find(open))?.path ?? null;
@@ -118,5 +129,5 @@ function editShape(room, i, op) {
   if (add && w.len != null) room.diags.push({ a: i, b: (i + add + 1) % (n + add), len: w.len }); // altes Gesamtmaß behalten
   return room;
 }
-Object.assign(RM, { STD, SIDES, SHAPES, fromPoints, mkStage, mkArea, mkProject, clean, targets, next, get, set, parseLen, fmt, editShape, letter });
+Object.assign(RM, { STD, SIDES, SHAPES, fromPoints, mkStage, mkArea, mkObject, OBJECTS, mkProject, clean, targets, next, get, set, parseLen, fmt, editShape, letter });
 })();

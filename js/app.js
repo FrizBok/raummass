@@ -2,12 +2,15 @@
 const RM = globalThis.RM, $ = i => document.getElementById(i), KEY = 'raummass.v1';
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const { fmt, get, set } = RM;
-let projects = [], P = null, A = null, tab = 'room', active = null, three = false, undo = [], values = [], last = null;
+let projects = [], P = null, A = null, tab = 'room', active = null, three = false, undo = [], last = null, photo = 0, logo = null, intact = true;
 let view = { k: 1, x: 0, y: 0 }, cam = { yaw: 0.6, pitch: 0.6, zoom: 1 }, tf = null, toastT, dragging = false;
 
 // ---------- Speichern ----------
-try { projects = (JSON.parse(localStorage.getItem(KEY)) || []).flatMap(p => { try { return [RM.clean(p)]; } catch { return []; } }); }
-catch { try { localStorage.setItem(KEY + '.defekt', localStorage.getItem(KEY)); } catch {} }
+try { projects = (JSON.parse(localStorage.getItem(KEY)) || []).flatMap(p => { try { return [RM.clean(p)]; } catch { intact = false; return []; } }); }
+catch { intact = false; try { localStorage.setItem(KEY + '.defekt', localStorage.getItem(KEY)); } catch {} }
+try { const l = JSON.parse(localStorage.getItem(KEY + '.logo')); if (l && RM.isJpeg(l.data) && l.w > 0 && l.h > 0) logo = l; } catch {}
+// Bilder gelöschter Fotos aufräumen, aber nur, wenn alle Projekte lesbar waren
+if (intact && projects.length) RM.img.keep(new Set(projects.flatMap(p => p.areas.flatMap(x => x.photos.map(f => f.img))))).catch(() => {});
 function save() {
   if (P) P.changed = Date.now();
   try { localStorage.setItem(KEY, JSON.stringify(projects)); }
@@ -19,7 +22,7 @@ function act(fn) { // einzige Stelle für Änderungen: merkt sich den alten Stan
 }
 function doUndo() {
   if (!undo.length) return;
-  const old = JSON.parse(undo.pop()), i = projects.findIndex(p => p.id === P.id), aid = A?.id;
+  photo = 0; const old = JSON.parse(undo.pop()), i = projects.findIndex(p => p.id === P.id), aid = A?.id;
   projects[i] = P = old; A = P.areas.find(a => a.id === aid) || P.areas[0] || null;
   fixActive(); save(); render();
 }
@@ -43,10 +46,11 @@ function received(e) {
   if (e.type !== 'value') return;
   last = e;
   if (e.kind === 'Dauermessung') return P && drawTarget(); // läuft nur mit, setzt kein Maß
-  values.unshift(e); values.length = Math.min(values.length, 50);
   navigator.vibrate?.(40);
-  if (e.isLength && A && active && !$('dlg').open) return put(active, e.value);
-  if (P) render();
+  const use = e.isLength && A && active && !$('dlg').open;
+  if (A) { A.sheet.unshift({ t: Date.now(), kind: e.kind, value: Math.round(e.value * 1000) / 1000, unit: e.unit, isLength: e.isLength, label: use ? RM.targets(A).find(x => x.path === active)?.label || '' : '' }); A.sheet.length = Math.min(A.sheet.length, 500); }
+  if (use) return put(active, e.value);
+  if (P) { save(); if (!$('dlg').open) render(); }
 }
 function put(path, v) {
   v = Math.round(v * 1000) / 1000;
@@ -80,10 +84,11 @@ function renderList() {
   <ul class="projects">${[...projects].sort((a, b) => b.changed - a.changed).map(p => `<li><button class="open" data-open="${esc(p.id)}"><b>${esc(p.name)}</b><span class="dim">${p.areas.length} ${p.areas.length === 1 ? 'Bereich' : 'Bereiche'} · ${new Date(p.changed).toLocaleDateString('de-DE')}</span></button><button class="del" data-delp="${esc(p.id)}">Löschen</button></li>`).join('')}</ul>
   <div class="row"><button class="main" data-do="newproject">Neues Projekt</button><button data-do="import">Projektdatei laden</button></div>`;
 }
-function open(p) { P = p; A = p?.areas[0] || null; undo = []; view = { k: 1, x: 0, y: 0 }; tab = A && !A.room ? 'stage' : 'room'; firstActive(); render(); if (p && !A) addDialog(); }
+function open(p) { P = p; A = p?.areas[0] || null; undo = []; view = { k: 1, x: 0, y: 0 }; tab = homeTab(); photo = 0; firstActive(); render(); if (p && !A) addDialog(); }
+const homeTab = () => !A || A.room ? 'room' : A.stages.length || !A.photos.length ? 'stage' : 'photo';
 function firstActive() { active = A ? (RM.targets(A).find(t => get(A, t.path) == null && t.group !== 'place')?.path ?? null) : null; if (A && RM.next(A, '') !== active) active = RM.next(A, ''); }
 function fixActive() { if (!A || !RM.targets(A).some(t => t.path === active)) firstActive(); }
-function showTab(path) { const t = path.startsWith('stages') ? 'stage' : path.includes('openings') ? 'open' : 'room'; if (t !== tab) { tab = t; renderPanel(); } $('panel').querySelector('.f.on')?.scrollIntoView({ block: 'nearest' }); }
+function showTab(path) { const t = path.startsWith('stages') ? 'stage' : path.startsWith('objects') ? 'obj' : path.startsWith('photos') ? 'photo' : path.includes('openings') ? 'open' : 'room'; if (t !== tab) { tab = t; renderPanel(); } $('panel').querySelector('.f.on')?.scrollIntoView({ block: 'nearest' }); }
 
 // ---------- Arbeitsansicht ----------
 function render() {
@@ -103,8 +108,9 @@ const select = (attr, val, opts) => `<select ${attr}>${opts.map(([v, l]) => `<op
 function renderPanel() {
   if (tab === 'open' && !A?.room) tab = 'stage';
   if (tab === 'room' && A && !A.room) tab = 'stage';
-  $('tabs').innerHTML = [['room', 'Raum'], ['open', 'Öffnungen'], ['stage', 'Bühne'], ['out', 'Export']].filter(([k]) => A?.room || !['room', 'open'].includes(k)).map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${l}</button>`).join('');
-  $('panel').innerHTML = !A ? '<p>Lege zuerst einen Raum oder eine Bühne an.</p><button class="main" data-do="add">Hinzufügen</button>' : { room: pRoom, open: pOpen, stage: pStage, out: pOut }[tab]();
+  $('tabs').innerHTML = [['room', 'Raum'], ['open', 'Öffnungen'], ['stage', 'Bühne'], ['obj', 'Objekte'], ['photo', 'Fotos & Notiz'], ['out', 'Export']].filter(([k]) => A?.room || !['room', 'open'].includes(k)).map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${l}</button>`).join('');
+  $('panel').innerHTML = !A ? '<p>Lege zuerst einen Raum oder eine Bühne an.</p><button class="main" data-do="add">Hinzufügen</button>' : { room: pRoom, open: pOpen, stage: pStage, obj: pObj, photo: pPhoto, out: pOut }[tab]();
+  const ts = $('tabs').querySelector('[aria-selected=true]'); if (ts) $('tabs').scrollLeft = ts.offsetLeft - $('tabs').clientWidth / 2 + ts.offsetWidth / 2;
 }
 function pRoom() {
   const r = A.room, s = RM.solve(r), free = r.corners.some(c => c.free), n = r.walls.length;
@@ -141,11 +147,25 @@ function pStage() {
   <div class="row"><button data-stair="${i}">Treppe hinzufügen</button><button data-rens="${i}">Umbenennen</button><button class="del" data-dels="${i}">Bühne entfernen</button></div></div>`; }).join('')}
   <div class="row"><button class="${A.stages.length ? '' : 'main'}" data-do="stage">${A.stages.length ? 'Weitere Bühne' : 'Bühne hinzufügen'}</button></div>${A.room ? '' : pArea()}`;
 }
+function pObj() {
+  const sol = A.room && RM.solve(A.room), b = sol ? RM.bbox(sol.pts) : { x: 0, y: 0 };
+  return `<div class="row">${select('id="okind" aria-label="Objekt"', 'table', Object.entries(RM.OBJECTS).map(([k, v]) => [k, k === 'box' ? 'Eigenes Objekt' : v[0]]))}<button class="main" data-do="object">Hinzufügen</button></div><p class="dim">Im Plan mit dem Finger verschieben. Auf einer Bühne stehen Objekte in 3D oben drauf.</p>
+  ${A.objects.map((o, i) => { const g = RM.objGeo(A, o, sol?.pts), p = `objects.${i}.`; return `<div class="card"><h2>${esc(o.name)}</h2>${active?.startsWith(p) ? `${field(p + 'w', 'Breite', g.w)}${field(p + 'd', 'Tiefe', g.d)}${field(p + 'h', 'Höhe', g.h)}${field(p + 'x', 'Abstand links', Math.max(0, g.box[0] - b.x))}${field(p + 'y', 'Abstand oben', Math.max(0, g.box[1] - b.y), A.room ? 'von Wand 1' : '')}
+  <div class="row"><button data-oturn="${i}">Um 45° drehen</button><button data-ocopy="${i}">Duplizieren</button><button data-oname="${i}">Umbenennen</button><button class="del" data-odel="${i}">Entfernen</button></div>` : `<div class="row"><button data-act="${p}w">Bearbeiten</button><span class="dim">${fmt(g.w)} × ${fmt(g.d)} × ${fmt(g.h)} m</span></div>`}</div>`; }).join('')}`;
+}
+function pPhoto() {
+  const f = A.photos[photo];
+  return `<h2>Fotos</h2><div class="row"><button class="main" data-do="photo">Foto hinzufügen</button>${A.photos.length > 1 ? select('id="fsel" aria-label="Foto"', photo, A.photos.map((x, i) => [i, x.name])) : ''}</div>
+  ${f ? `<p class="dim">Ziehe oben im Foto eine Linie und miss dann die Strecke.</p>${f.marks.map((m, j) => `<div class="mark">${field(`photos.${photo}.marks.${j}.len`, 'Maß ' + (j + 1), null)}<button class="del" data-mdel="${j}" aria-label="Maß ${j + 1} entfernen">✕</button></div>`).join('')}
+  <div class="row"><button data-out="photo">Bild sichern</button><button data-do="photoname">Umbenennen</button><button class="del" data-do="photodel">Foto entfernen</button></div>` : '<p class="dim">Mach ein Foto und trage Maße direkt darin ein.</p>'}
+  <div class="card"><h2>Notiz</h2><textarea id="note" class="txt" rows="5" maxlength="5000" aria-label="Notiz">${esc(A.note)}</textarea></div>${A.room || A.stages.length ? '' : pArea()}`;
+}
 function pOut() {
   return `<h2>${esc(A.name)}</h2><dl>${RM.facts(A).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>
-  <div class="card"><h2>Plan ausgeben</h2><div class="row"><button class="main" data-out="pdf">PDF, dieser Bereich</button><button data-out="pdfall">PDF, ganzes Projekt</button><button data-out="png">Bild (PNG)</button><button data-out="dxf">CAD (DXF)</button></div></div>
+  <div class="card"><h2>Plan ausgeben</h2><div class="row"><button class="main" data-out="pdf">PDF, dieser Bereich</button><button data-out="pdfall">PDF, ganzes Projekt</button><button data-out="png">Bild (PNG)</button><button data-out="dxf">CAD (DXF)</button></div><p class="dim">Das PDF enthält Plan, Maße, Notiz und Fotos.</p></div>
+  <div class="card"><h2>Eigenes Logo</h2>${logo ? `<img class="logo" src="${logo.data}" alt="Dein Logo">` : '<p class="dim">Erscheint oben rechts auf jeder PDF-Seite.</p>'}<div class="row"><button data-do="logo">${logo ? 'Logo ändern' : 'Logo auswählen'}</button>${logo ? '<button class="del" data-do="nologo">Entfernen</button>' : ''}</div></div>
   <div class="card"><h2>Projekt sichern</h2><p class="dim">Die Projektdatei kannst du auf einem anderen Gerät laden.</p><div class="row"><button data-out="json">Projektdatei sichern</button></div></div>
-  <div class="card"><h2>Letzte Messwerte</h2><p class="dim">Antippen setzt den Wert in das gewählte Feld.</p><ul class="vals">${values.map((v, i) => `<li><button data-val="${i}" ${v.isLength && active ? '' : 'disabled'}><span>${esc(v.kind)}</span><b>${fmt(v.value, v.unit === 'm' ? 3 : 2)} ${v.unit}</b></button></li>`).join('') || '<li class="dim">Noch keine.</li>'}</ul></div>`;
+  <div class="card"><h2>Messwerte in „${esc(A.name)}“</h2><p class="dim">Automatisch gespeichert und dem Feld zugeordnet. Antippen setzt den Wert in das gewählte Feld.</p>${A.sheet.length ? '<div class="row"><button data-out="csv">Tabelle (CSV)</button></div>' : ''}<ul class="vals">${A.sheet.slice(0, 60).map((v, i) => `<li><button data-val="${i}" ${v.isLength && active ? '' : 'disabled'}><span>${esc(v.label || v.kind)}<small>${new Date(v.t).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</small></span><b>${fmt(v.value, v.unit === 'm' ? 3 : 2)} ${v.unit}</b></button></li>`).join('') || '<li class="dim">Noch keine.</li>'}</ul></div>`;
 }
 
 // ---------- Zeichnen ----------
@@ -157,27 +177,46 @@ function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); tf = null;
   const dark = matchMedia('(prefers-color-scheme: dark)').matches, w = $('warn');
   w.hidden = true;
-  if (!A || (!A.room && !A.stages.length)) return;
+  if (tab === 'photo' && A?.photos[photo]) return drawPhoto(ctx, W, H);
+  if (!A || (!A.room && !A.stages.length && !A.objects.length)) return;
   if (A.room) {
     const s = RM.solve(A.room);
     if (s.dev > 0.01) { w.hidden = false; w.textContent = `Die Maße passen nicht ganz zusammen (bis ${fmt(s.dev * 100, 1)} cm). ${A.room.corners.some(c => c.free) ? 'Bitte Wände und Diagonalen prüfen.' : 'Nachmessen oder „Raum ist schief“ einschalten.'}`; }
   }
   if (three) return RM.draw3d(ctx, W, H, A, cam, dark
-    ? { floor: '#2b2f36', wall: '#4a505a', door: '#8a6a4a', window: '#5f8fb5', stage: '#c98a35', stageside: '#8f5d1c', stair: '#d9a65e', stairside: '#a5722c', line: '#0f1114' }
-    : { floor: '#ecebe6', wall: '#d3d6da', door: '#a98560', window: '#a9d0ea', stage: '#ffd08a', stageside: '#d9962f', stair: '#ffe2b5', stairside: '#e0ac5a', line: '#50565f' });
+    ? { floor: '#2b2f36', wall: '#4a505a', door: '#8a6a4a', window: '#5f8fb5', object: '#7f93a6', objectside: '#5b6c7c', stage: '#c98a35', stageside: '#8f5d1c', stair: '#d9a65e', stairside: '#a5722c', line: '#0f1114' }
+    : { floor: '#ecebe6', wall: '#d3d6da', door: '#a98560', window: '#a9d0ea', object: '#dbe5ee', objectside: '#aebdcb', stage: '#ffd08a', stageside: '#d9962f', stair: '#ffe2b5', stairside: '#e0ac5a', line: '#50565f' });
   const pxmm = Math.max(3.6, Math.min(5, W / 110)), top = 14, foot = 62; // unten Platz für die Knöpfe
   let mm = 0.05, P2, b, k; // Schriftgröße hängt vom Maßstab ab, daher zweimal rechnen
   for (let i = 0; i < 3; i++) { P2 = RM.plan(A, { mm, active: active || '' }); b = RM.bounds(P2); k = Math.min((W - 24) / (b.X - b.x), (H - top - foot) / (b.Y - b.y)); mm = pxmm / k; }
   mm = pxmm / (k * view.k); P2 = RM.plan(A, { mm, active: active || '' });
   const cx = (b.x + b.X) / 2, cy = (b.y + b.Y) / 2, z = k * view.k;
   tf = { f: p => [W / 2 + view.x + (p[0] - cx) * z, (H + top - foot) / 2 + view.y + (p[1] - cy) * z], inv: (x, y) => [(x - W / 2 - view.x) / z + cx, (y - (H + top - foot) / 2 - view.y) / z + cy], z, P: P2 };
-  RM.drawCanvas(ctx, P2, tf.f, pxmm, dark ? { ...RM.LIGHT, bg: '#1d2025', BODEN: '#2a2e35', WAND: '#d6d9dd', OEFFNUNG: '#1d2025', ink: '#f1f2f4', MASS: '#a2a9b3', guess: '#8b929c', BUEHNE: '#6b4615', BUEHNE_S: '#f0ab4c', TREPPE: '#523714', active: '#ff4a68' } : RM.LIGHT);
+  RM.drawCanvas(ctx, P2, tf.f, pxmm, dark ? { ...RM.LIGHT, bg: '#1d2025', BODEN: '#2a2e35', WAND: '#d6d9dd', OEFFNUNG: '#1d2025', ink: '#f1f2f4', MASS: '#a2a9b3', guess: '#8b929c', BUEHNE: '#6b4615', BUEHNE_S: '#f0ab4c', TREPPE: '#523714', OBJEKT: '#43525f', active: '#ff4a68' } : RM.LIGHT);
+}
+const pics = new Map(); // geladene Bilder
+function picture(k) { if (!pics.has(k)) { const i = new Image(); pics.set(k, i); i.onload = draw; RM.img.get(k).then(d => { if (RM.isJpeg(d)) i.src = d; else toast('Dieses Bild fehlt auf diesem Gerät.'); }).catch(() => {}); } return pics.get(k); }
+let ptf = null, sketch = null;
+function marks(x, f, F, u, act) { // u: Grundgröße der Linien
+  x.lineCap = 'round'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = `600 ${u * 7}px system-ui, Arial`;
+  f.marks.concat(sketch && act != null ? [sketch] : []).forEach((m, j) => {
+    const a = F(m.a), b = F(m.b), c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], t = m.len == null ? String(j + 1) : fmt(m.len) + ' m';
+    for (const [col, w] of [['#fff', 2.8], [j === act ? '#e0062e' : '#1c1f24', 1.5]]) { x.strokeStyle = col; x.lineWidth = w * u; x.beginPath(); x.moveTo(...a); x.lineTo(...b); x.stroke(); }
+    if (m === sketch) return;
+    const w = x.measureText(t).width + u * 5; x.fillStyle = '#fff'; x.fillRect(c[0] - w / 2, c[1] - u * 5, w, u * 10); x.fillStyle = j === act ? '#c20026' : '#1c1f24'; x.fillText(t, ...c);
+  });
+}
+function drawPhoto(x, W, H) {
+  const f = A.photos[photo], i = picture(f.img), k = Math.min(W / f.w, (H - 56) / f.h), w = f.w * k, h = f.h * k, ox = (W - w) / 2, oy = (H - 56 - h) / 2;
+  ptf = { f: p => [ox + p[0] * w, oy + p[1] * h], inv: p => [(p[0] - ox) / w, (p[1] - oy) / h].map(v => Math.max(0, Math.min(1, v))) };
+  if (i.naturalWidth) x.drawImage(i, ox, oy, w, h);
+  marks(x, f, ptf.f, 2, active?.startsWith(`photos.${photo}.`) ? +active.split('.')[3] : -1);
 }
 new ResizeObserver(draw).observe(cv);
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', draw);
 
-const inside = (p, q) => { let c = false; for (let i = 0, j = q.length - 1; i < q.length; j = i++) if ((q[i][1] > p[1]) !== (q[j][1] > p[1]) && p[0] < (q[j][0] - q[i][0]) * (p[1] - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0]) c = !c; return c; };
 const segDist = (p, a, b) => { const d = [b[0] - a[0], b[1] - a[1]], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2 || 1))); return Math.hypot(p[0] - a[0] - t * d[0], p[1] - a[1] - t * d[1]); };
+const inPhoto = () => tab === 'photo' && A?.photos[photo] && ptf, geo = (s, pp) => A.objects.includes(s) ? RM.objGeo(A, s, pp) : RM.stageGeo(A, s, pp);
 const ptr = new Map(); let start = null;
 const at = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 function zoomAt(x, y, f) {
@@ -190,12 +229,18 @@ cv.addEventListener('pointerdown', e => {
   const p = at(e); ptr.set(e.pointerId, p);
   if (ptr.size === 1) {
     start = { p, moved: false };
-    if (!three && tf && A) { const w = tf.inv(...p); const s = [...A.stages].reverse().find(s => inside(w, RM.stageGeo(A, s, A.room && RM.solve(A.room).pts).pts)); start.stage = s; start.w = w; }
-  } else { if (start) { start.stage = null; start.moved = true; } }
+    if (inPhoto()) { sketch = { a: ptf.inv(p), b: ptf.inv(p) }; return; }
+    if (!three && tf && A) { const w = tf.inv(...p), pp = A.room && RM.solve(A.room).pts; const s = [...A.stages].reverse().find(s => RM.inside(w, RM.stageGeo(A, s, pp).pts));
+      const r = 12 / tf.z; // kleine Objekte bekommen eine größere Trefferfläche
+      start.obj = [...A.objects].reverse().find(o => { const g = RM.objGeo(A, o, pp); return RM.inside(w, g.pts) || (Math.max(g.box[2], g.box[3]) < 2 * r && Math.hypot(w[0] - g.c[0], w[1] - g.c[1]) < r); });
+      start.stage = start.obj || s; start.w = w;
+    }
+  } else { sketch = null; if (start) { start.stage = null; start.moved = true; } }
 });
 cv.addEventListener('pointermove', e => {
   if (!ptr.has(e.pointerId) || !start) return;
   const old = ptr.get(e.pointerId), p = at(e);
+  if (inPhoto()) { ptr.set(e.pointerId, p); if (sketch) { sketch.b = ptf.inv(p); draw(); } return; }
   if (ptr.size === 2) {
     const o = [...ptr.entries()].find(([i]) => i !== e.pointerId)[1], d0 = Math.hypot(old[0] - o[0], old[1] - o[1]), d1 = Math.hypot(p[0] - o[0], p[1] - o[1]);
     ptr.set(e.pointerId, p); if (d0 > 10) zoomAt((p[0] + o[0]) / 2, (p[1] + o[1]) / 2, d1 / d0); return;
@@ -205,9 +250,9 @@ cv.addEventListener('pointermove', e => {
   const first = !start.moved; start.moved = true;
   if (three) { cam.yaw -= (p[0] - old[0]) * 0.01; cam.pitch = Math.max(0.08, Math.min(1.5, cam.pitch + (p[1] - old[1]) * 0.01)); return draw(); }
   const s = start.stage;
-  if (s && A.room) {
-    const b = RM.bbox(RM.solve(A.room).pts);
-    if (first) { undo.push(JSON.stringify(P)); const g = RM.stageGeo(A, s, RM.solve(A.room).pts); start.o = [g.box[0] - b.x, g.box[1] - b.y, g.box[2], g.box[3]]; start.tf = tf; dragging = true; }
+  if (s && (A.room || start.obj)) {
+    const pp = A.room && RM.solve(A.room).pts, b = pp ? RM.bbox(pp) : { x: 0, y: 0, X: -99, Y: -99 };
+    if (first) { undo.push(JSON.stringify(P)); const g = geo(s, pp); start.o = [g.box[0] - b.x, g.box[1] - b.y, g.box[2], g.box[3]]; start.tf = tf; dragging = true; }
     const w = start.tf.inv(...p), snap = (v, len, max) => { for (const t of [0, max - len, (max - len) / 2]) if (Math.abs(v - t) < 10 / start.tf.z) return t; return v; };
     s.x = Math.round(snap(start.o[0] + w[0] - start.w[0], start.o[2], b.X - b.x) * 100) / 100; s.y = Math.round(snap(start.o[1] + w[1] - start.w[1], start.o[3], b.Y - b.y) * 100) / 100;
     return draw();
@@ -217,8 +262,15 @@ cv.addEventListener('pointermove', e => {
 const up = e => {
   if (!ptr.delete(e.pointerId) || ptr.size) return;
   const s = start; start = null;
+  if (inPhoto()) {
+    const k = sketch, f = A.photos[photo]; sketch = null; if (!k || e.type === 'pointercancel') return draw();
+    const a = ptf.f(k.a), b = ptf.f(k.b);
+    if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 18) return f.marks.length < 60 && act(() => { f.marks.push({ ...k, len: null }); active = `photos.${photo}.marks.${f.marks.length - 1}.len`; });
+    const j = f.marks.findIndex(m => segDist(a, ptf.f(m.a), ptf.f(m.b)) < 24); if (j >= 0) { active = `photos.${photo}.marks.${j}.len`; render(); showTab(active); } return draw();
+  }
   if (dragging) { dragging = false; save(); return render(); }
   if (!s || s.moved || three || !tf || e.type === 'pointercancel') return;
+  if (s.obj) { active = `objects.${A.objects.indexOf(s.obj)}.w`; tab = 'obj'; return render(); }
   if (s.stage) { const i = A.stages.indexOf(s.stage); active = ['w', 'd', 'h'].map(k => `stages.${i}.${k}`).find(p => get(A, p) == null) || `stages.${i}.w`; tab = 'stage'; return render(); }
   let best = null, bd = 26;
   for (const q of tf.P) if (q.wall != null) { const [a, b] = q.k === 'poly' ? q.pts : q.k === 'line' ? [q.a, q.b] : [q.p, q.p], d = segDist(s.p, tf.f(a), tf.f(b)); if (d < bd) { bd = d; best = q.wall; } }
@@ -234,12 +286,25 @@ async function give(name, data, type) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 const fname = (s, ext) => s.replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/ +/g, '-') + '.' + ext;
-function output(kind) {
+const images = async areas => { const o = {}; for (const f of areas.flatMap(x => x.photos)) { const data = await RM.img.get(f.img).catch(() => null); if (RM.isJpeg(data)) o[f.img] = { data, w: f.w, h: f.h }; } return o; };
+async function output(kind) {
   const latin = s => Uint8Array.from(s, c => c.charCodeAt(0));
-  if (kind === 'json') return give(fname(P.name || 'Projekt', 'raummass.json'), JSON.stringify(P, null, 1), 'application/json');
+  if (kind === 'json') {
+    const im = await images(P.areas); return give(fname(P.name || 'Projekt', 'raummass.json'), JSON.stringify({ ...P, images: Object.fromEntries(Object.entries(im).map(([k, v]) => [k, v.data])) }), 'application/json');
+  }
+  if (kind === 'csv') {
+    const c = s => '"' + String(s).replace(/^[=+@-]/, "'$&").replace(/"/g, '""') + '"';
+    return give(fname(A.name, 'csv'), '\ufeffZeit;Feld;Art;Wert;Einheit\r\n' + A.sheet.map(v => [c(new Date(v.t).toLocaleString('de-DE')), c(v.label), c(v.kind), String(v.value).replace('.', ','), v.unit].join(';')).join('\r\n'), 'text/csv');
+  }
+  if (kind === 'photo') {
+    const f = A.photos[photo], i = picture(f.img); if (!i.naturalWidth) return toast('Das Bild wird noch geladen.');
+    const c = document.createElement('canvas'); c.width = f.w; c.height = f.h; const x = c.getContext('2d'); x.drawImage(i, 0, 0, f.w, f.h);
+    marks(x, f, p => [p[0] * f.w, p[1] * f.h], Math.max(f.w, f.h) / 320); return c.toBlob(b => give(fname(f.name, 'jpg'), b, 'image/jpeg'), 'image/jpeg', 0.9);
+  }
+  if (['png', 'dxf'].includes(kind) && !A.room && !A.stages.length && !A.objects.length) return toast('Hier gibt es noch keinen Plan.');
   if (kind === 'dxf') return give(fname(A.name, 'dxf'), RM.dxf(A), 'application/dxf');
-  if (kind === 'pdf') return give(fname(A.name, 'pdf'), latin(RM.pdf(P, [A])), 'application/pdf');
-  if (kind === 'pdfall') return give(fname(P.name, 'pdf'), latin(RM.pdf(P, P.areas)), 'application/pdf');
+  if (kind === 'pdf') return give(fname(A.name, 'pdf'), latin(RM.pdf(P, [A], { logo, images: await images([A]) })), 'application/pdf');
+  if (kind === 'pdfall') return give(fname(P.name, 'pdf'), latin(RM.pdf(P, P.areas, { logo, images: await images(P.areas) })), 'application/pdf');
   const c = document.createElement('canvas'), W = 2400, px = 14; let mm = 0.05, q, b, k;
   for (let i = 0; i < 3; i++) { q = RM.plan(A, { mm }); b = RM.bounds(q); k = Math.min((W - 160) / (b.X - b.x), 3000 / (b.Y - b.y)); mm = px / k; }
   c.width = W; c.height = Math.ceil((b.Y - b.y) * k + 280); const x = c.getContext('2d');
@@ -258,11 +323,12 @@ function addDialog() {
   <button data-new="rect"><svg viewBox="0 0 64 48"><path d="M6 6h52v36H6z"/></svg>Raum, rechteckig</button>
   <button data-new="l"><svg viewBox="0 0 64 48"><path d="M6 6h52v18H34v18H6z"/></svg>Raum, L-Form</button>
   <button data-new="free"><svg viewBox="0 0 64 48"><path d="M6 14 26 6h32v22L44 42H6z"/></svg>Raum, freie Form</button>
-  <button data-new="stage"><svg viewBox="0 0 64 48"><path d="M8 12h48v20H8zM26 32h12v8H26z"/></svg>Nur Bühne</button></div><button data-do="close">Abbrechen</button>`);
+  <button data-new="stage"><svg viewBox="0 0 64 48"><path d="M8 12h48v20H8zM26 32h12v8H26z"/></svg>Nur Bühne</button>
+  <button data-new="photo"><svg viewBox="0 0 64 48"><path d="M6 12h14l4-6h16l4 6h14v30H6z"/><circle cx="32" cy="26" r="9"/></svg>Foto-Aufmaß</button></div><button data-do="close">Abbrechen</button>`);
 }
 function addArea(room, stages, base) {
-  let n = P.areas.filter(a => !!a.room === !!room).length + 1;
-  act(() => { A = RM.mkArea(n > 1 ? `${base} ${n}` : base, room, stages); P.areas.push(A); view = { k: 1, x: 0, y: 0 }; tab = room ? 'room' : 'stage'; active = RM.next(A, ''); });
+  const n = P.areas.filter(a => a.name === base || a.name.startsWith(base + ' ')).length + 1;
+  act(() => { A = RM.mkArea(n > 1 ? `${base} ${n}` : base, room, stages); P.areas.push(A); view = { k: 1, x: 0, y: 0 }; photo = 0; tab = room ? 'room' : stages.length ? 'stage' : 'photo'; active = RM.next(A, ''); });
 }
 let pts = [];
 function freeDialog() {
@@ -292,7 +358,23 @@ function finishFree() {
   if (p.length < 3 || crosses(p)) return toast('Diese Linie kreuzt sich. Bitte die Ecken der Reihe nach setzen.');
   $('dlg').close(); addArea(RM.fromPoints(p), [], 'Raum');
 }
-const importFile = () => { const f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json'; f.onchange = async () => { try { const p = RM.clean(JSON.parse(await f.files[0].text())); projects.push(p); open(p); save(); toast('Projekt geladen'); } catch { toast('Diese Datei ist kein Raummaß-Projekt.', 4000); } }; f.click(); };
+function pick(accept, ok) { const f = document.createElement('input'); f.type = 'file'; f.accept = accept; f.style.display = 'none'; document.body.append(f); f.onchange = () => { f.remove(); if (f.files[0]) ok(f.files[0]); }; f.click(); }
+const importFile = () => pick('.json,application/json', async file => {
+  let p, raw; try { raw = JSON.parse(await file.text()); p = RM.clean(raw); } catch { return toast('Diese Datei ist kein Raummaß-Projekt.', 4000); }
+  try { // Bilder unter neuen Schlüsseln ablegen
+    const map = new Map();
+    for (const f of p.areas.flatMap(x => x.photos)) { if (!map.has(f.img)) { const d = raw.images && Object.hasOwn(raw.images, f.img) ? raw.images[f.img] : null; map.set(f.img, RM.isJpeg(d) ? await RM.img.put(d) : f.img); } f.img = map.get(f.img); }
+  } catch { toast('Die Fotos konnten nicht gespeichert werden.', 5000); }
+  projects.push(p); open(p); save(); toast('Projekt geladen');
+});
+const addPhoto = () => pick('image/*', async file => {
+  const area = A; let s, k; try { s = await RM.shrink(file, 1600); } catch { return toast('Dieses Bild kann nicht gelesen werden.', 4000); }
+  try { k = await RM.img.put(s.data); } catch { return toast('Kein Speicherplatz für das Foto.', 5000); }
+  if (A !== area) return toast('Foto verworfen, weil der Bereich gewechselt wurde.');
+  act(() => { A.photos.push({ id: k, img: k, name: 'Foto ' + (A.photos.length + 1), w: s.w, h: s.h, marks: [] }); photo = A.photos.length - 1; tab = 'photo'; });
+  if (!await RM.img.persistent()) toast('Dieser Browser speichert Fotos nicht dauerhaft. Bitte das Projekt als Datei sichern.', 6000);
+});
+const pickLogo = () => pick('image/*', async file => { try { const l = await RM.shrink(file, 700, 0.92); localStorage.setItem(KEY + '.logo', JSON.stringify(l)); logo = l; render(); } catch { toast('Dieses Bild kann nicht verwendet werden.', 4000); } });
 function autoDiag() { const g = RM.suggestDiag(A.room); if (g) A.room.diags.push(g); return g; }
 
 const DO = {
@@ -311,6 +393,10 @@ const DO = {
     dialog(`<h2>Diagonale zur Kontrolle</h2><div class="row">${select('id="da" aria-label="Von"', 0, L)}${select('id="db" aria-label="Bis"', Math.min(2, n - 1), L)}</div><div class="row"><button class="main" data-do="ok">Hinzufügen</button><button data-do="close">Abbrechen</button></div>`, () => { const a = +$('da').value, b = +$('db').value; if (a === b) return; $('dlg').close(); act(() => { A.room.diags.push({ a, b, len: null }); active = `room.diags.${A.room.diags.length - 1}.len`; }); });
   },
   undiag: () => act(() => { A.room.diags.pop(); fixActive(); }),
+  object: () => { const k = $('okind').value; act(() => { A.objects.push(RM.mkObject(k)); active = `objects.${A.objects.length - 1}.w`; }); showTab(active); },
+  photo: addPhoto, logo: pickLogo, nologo: () => { logo = null; try { localStorage.removeItem(KEY + '.logo'); } catch {} render(); },
+  photoname: () => ask('Name des Fotos', A.photos[photo].name, n => act(() => A.photos[photo].name = n)),
+  photodel: () => confirmBox('Dieses Foto mit seinen Maßen entfernen?', 'Entfernen', () => act(() => { A.photos.splice(photo, 1); photo = 0; fixActive(); })),
   freeok: finishFree, freeback: () => { pts.pop(); drawGrid(); },
 };
 document.addEventListener('click', e => {
@@ -318,10 +404,10 @@ document.addEventListener('click', e => {
   if (d.do) return DO[d.do]?.();
   if (d.open) return open(projects.find(p => p.id === d.open));
   if (d.delp) { const p = projects.find(x => x.id === d.delp); return confirmBox(`Projekt „${p.name}“ endgültig löschen?`, 'Löschen', () => { projects = projects.filter(x => x !== p); save(); render(); }); }
-  if (d.area) { A = P.areas.find(a => a.id === d.area); view = { k: 1, x: 0, y: 0 }; if (tab !== 'out') tab = A.room ? 'room' : 'stage'; firstActive(); return render(); }
-  if (d.tab) { tab = d.tab; $('panel').scrollTop = 0; return renderPanel(); }
+  if (d.area) { A = P.areas.find(a => a.id === d.area); view = { k: 1, x: 0, y: 0 }; photo = 0; if (tab !== 'out') tab = homeTab(); firstActive(); return render(); }
+  if (d.tab) { tab = d.tab; $('panel').scrollTop = 0; renderPanel(); return draw(); }
   if (d.act) { active = d.act; drawTarget(); renderPanel(); return draw(); }
-  if (d.new) { $('dlg').close(); return d.new === 'free' ? freeDialog() : d.new === 'stage' ? addArea(null, [RM.mkStage()], 'Bühne') : addArea(RM.SHAPES[d.new](), [], 'Raum'); }
+  if (d.new) { $('dlg').close(); return d.new === 'free' ? freeDialog() : d.new === 'photo' ? addArea(null, [], 'Foto-Aufmaß') : d.new === 'stage' ? addArea(null, [RM.mkStage()], 'Bühne') : addArea(RM.SHAPES[d.new](), [], 'Raum'); }
   if (d.add) return act(() => { A.room.openings.push({ kind: d.add, wall: 0, off: null, w: null, h: null, sill: null }); active = `room.openings.${A.room.openings.length - 1}.w`; });
   if (d.delo) return act(() => { A.room.openings.splice(+d.delo, 1); fixActive(); });
   if (d.shape) { const i = +$('ew').value, go = () => act(() => { A.room = RM.editShape(A.room, i, d.shape); firstActive(); }); return d.shape === 'remove' ? confirmBox('Die Ecke wird entfernt. Wandmaße, Türen und Fenster dieses Raums müssen danach neu erfasst werden.', 'Ecke entfernen', go) : A.room.walls.length > 35 ? toast('Mehr Ecken sind nicht möglich.') : go(); }
@@ -331,8 +417,14 @@ document.addEventListener('click', e => {
   if (d.delst) return act(() => { const [i, j] = d.delst.split('.'); A.stages[i].stairs.splice(j, 1); fixActive(); });
   if (d.dels) return act(() => { A.stages.splice(+d.dels, 1); fixActive(); });
   if (d.rens) return ask('Name der Bühne', A.stages[+d.rens].name, n => act(() => A.stages[+d.rens].name = n));
+  const pp = (d.oturn || d.ocopy) && A.room && RM.solve(A.room).pts, b0 = pp ? RM.bbox(pp) : { x: 0, y: 0 }, cm = v => Math.round(v * 100) / 100;
+  if (d.oturn) return act(() => { const o = A.objects[+d.oturn], c = RM.objGeo(A, o, pp).c; o.rot = (o.rot + 45) % 360; const g = RM.objGeo(A, o, pp).box; o.x = cm(c[0] - g[2] / 2 - b0.x); o.y = cm(c[1] - g[3] / 2 - b0.y); });
+  if (d.ocopy) { act(() => { const o = A.objects[+d.ocopy], g = RM.objGeo(A, o, pp).box; A.objects.push({ ...o, id: RM.mkObject('box').id, x: cm(g[0] - b0.x + g[2] + 0.1), y: cm(g[1] - b0.y) }); active = `objects.${A.objects.length - 1}.w`; }); return showTab(active); }
+  if (d.oname) return ask('Name des Objekts', A.objects[+d.oname].name, n => act(() => A.objects[+d.oname].name = n));
+  if (d.odel) return act(() => { A.objects.splice(+d.odel, 1); active = null; });
+  if (d.mdel) return act(() => { A.photos[photo].marks.splice(+d.mdel, 1); active = null; });
   if (d.out) return output(d.out);
-  if (d.val) return put(active, values[+d.val].value);
+  if (d.val) return put(active, A.sheet[+d.val].value);
 });
 document.addEventListener('change', e => {
   const t = e.target, d = t.dataset;
@@ -341,6 +433,8 @@ document.addEventListener('change', e => {
     if (t.value.trim() && (v == null || (v === 0 && !zero))) { toast('Bitte eine Länge eingeben, zum Beispiel 4,25'); t.value = ''; const o = get(A, d.in); if (o != null) t.value = fmt(o, 3); return; }
     return act(() => { set(A, d.in, v); if (v != null && active === d.in) active = RM.next(A, d.in); });
   }
+  if (t.id === 'note') return act(() => { A.note = t.value; });
+  if (t.id === 'fsel') { photo = +t.value; renderPanel(); return draw(); }
   if ('skew' in d) return act(() => { const r = A.room; RM.settle(r); r.corners.forEach(c => { if (t.checked) { if (Math.abs(c.turn) === 90) c.free = true; } else { c.free = false; if (Math.abs(c.turn) !== 90) c.turn = c.turn < 0 ? -90 : Math.abs(c.turn) < 20 ? 0 : 90; } }); r.diags = t.checked ? r.diags : []; if (t.checked) for (let i = 0; i < r.walls.length && autoDiag(); i++); firstActive(); });
   if (d.corner) {
     const i = +d.corner, c = A.room.corners[i];

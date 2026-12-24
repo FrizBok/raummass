@@ -38,8 +38,8 @@ p{margin:6px 0}.dim{color:var(--dim);font-size:14px}
 #target output{font-size:30px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.1;white-space:nowrap}
 #target button{background:#ff2e50;border:0;color:#1a0006;font-weight:600}
 #target .r{display:flex;gap:12px;align-items:center}
-#tabs{display:flex;background:var(--card);border-bottom:1px solid var(--line)}
-#tabs button{flex:1;border:0;border-radius:0;background:none;padding:0 4px;border-bottom:3px solid transparent;font-size:15px}
+#tabs{position:relative;display:flex;overflow-x:auto;flex:none;scrollbar-width:none;background:var(--card);border-bottom:1px solid var(--line)}
+#tabs button{flex:1 0 auto;border:0;border-radius:0;background:none;padding:0 12px;white-space:nowrap;border-bottom:3px solid transparent;font-size:15px}
 #tabs [aria-selected=true]{border-color:var(--red);font-weight:600}
 #panel{flex:1;overflow:auto;padding:14px 14px calc(24px + env(safe-area-inset-bottom))}
 .f{display:grid;grid-template-columns:minmax(0,1fr) 118px;align-items:stretch;background:var(--card);border-radius:8px;margin:6px 0;border:2px solid transparent}
@@ -53,6 +53,7 @@ select,.txt{min-height:44px;border:1px solid var(--line);border-radius:8px;backg
 input[type=checkbox]{width:24px;height:24px;accent-color:var(--red)}
 dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;margin:8px 0}dt{color:var(--dim)}dd{margin:0;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
 .vals{list-style:none;padding:0;margin:0}.vals button{width:100%;display:flex;justify-content:space-between;align-items:center;margin:4px 0}
+.mark{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:6px;align-items:center}.mark .del{padding:0}.logo{display:block;max-width:180px;max-height:70px;background:#fff;padding:6px;border-radius:6px}.vals small{display:block;color:var(--dim)}.vals span{text-align:left}textarea.txt{padding:10px;font:inherit;color:inherit;resize:vertical}
 dialog{border:0;border-radius:14px;background:var(--card);color:var(--ink);padding:20px;width:min(520px,calc(100vw - 24px));max-height:88vh;overflow:auto}
 dialog::backdrop{background:#000a}
 .shapes{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:12px 0}.shapes button{padding:12px;display:grid;justify-items:center;gap:8px}.shapes svg{width:64px;height:48px;fill:var(--field);stroke:var(--ink);stroke-width:3}

@@ -131,5 +131,6 @@ function podeste(w, d) {
   const a = mk(2, 1), b = mk(1, 2);
   return b.count > a.count ? b : a;
 }
-Object.assign(RM, { solve, settle, area, perimeter, bbox, suggestDiag, podeste, dist });
+const inside = (p, q) => { let c = false; for (let i = 0, j = q.length - 1; i < q.length; j = i++) if ((q[i][1] > p[1]) !== (q[j][1] > p[1]) && p[0] < (q[j][0] - q[i][0]) * (p[1] - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0]) c = !c; return c; };
+Object.assign(RM, { inside, solve, settle, area, perimeter, bbox, suggestDiag, podeste, dist });
 })();

@@ -45,3 +45,17 @@ test('DXF und PDF', () => {
   if (process.env.OUT) { writeFileSync(process.env.OUT + '/t.pdf', p, 'latin1'); writeFileSync(process.env.OUT + '/t.dxf', d); }
 });
 test('3D-Flächen für Raum und Bühne', () => assert.ok(RM.faces(demo()).length > 15));
+
+test('Objekte, Fotos, Notiz und Messwerte überleben Sichern und Laden, Müll nicht', () => {
+  const a = demo(); a.objects.push({ ...RM.mkObject('table'), rot: 45, x: 1, y: 6 }, RM.mkObject('column')); a.note = 'Strom links\n' + 'lang '.repeat(200);
+  a.photos.push({ id: 'x', img: 'babcdefgh1', name: 'Rampe', w: 40, h: 30, marks: [{ a: [0.1, 0.2], b: [0.9, 0.2], len: 3.2 }] });
+  a.sheet.push({ t: 1, kind: 'Länge', value: 3.2, unit: 'm', isLength: true, label: 'Wand 1' });
+  const b = RM.clean(JSON.parse(JSON.stringify({ areas: [a] }))).areas[0];
+  assert.equal(b.objects.length, 2); assert.equal(b.photos[0].marks[0].len, 3.2); assert.equal(b.sheet.length, 1); assert.equal(b.note, a.note);
+  const c = RM.clean({ areas: [{ objects: [{ kind: 'constructor' }, { kind: '<x>' }], photos: [{ img: '"><img>' }], sheet: [{ value: 'x' }], note: 5 }] }).areas[0];
+  assert.deepEqual([c.objects.length, c.photos.length, c.sheet.length, c.note], [0, 0, 0, '']);
+  const old = demo(); for (const k of ['objects', 'photos', 'note', 'sheet']) delete old[k]; assert.deepEqual(RM.clean({ areas: [old] }).areas[0].objects, []);
+  const g = RM.objGeo(a, a.objects[0], RM.solve(a.room).pts); near(g.box[2], (1.8 + 0.8) / Math.SQRT2); near(g.box[0], 1);
+  assert.ok(RM.dxf(a).includes('OBJEKT'));
+  const p = RM.pdf({ name: 'P' }, [a]); assert.ok(!/NaN|undefined/.test(p)); assert.ok(p.includes('(Notiz)'));
+});

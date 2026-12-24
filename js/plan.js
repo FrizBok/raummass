@@ -17,6 +17,15 @@ function stageGeo(area, s, pts) {
   const at = (u, v) => [c[0] + (u - w / 2) * co - (v - d / 2) * si, c[1] + (u - w / 2) * si + (v - d / 2) * co]; // v = d ist vorne
   return { w, d, h: s.h ?? STD.stage.h, at, box: [x, y, bw, bd], pts: [at(0, 0), at(w, 0), at(w, d), at(0, d)] };
 }
+// Objekt: x, y ist die linke obere Ecke des umschließenden Rechtecks
+function objGeo(area, o, pts) {
+  const [, W, D, H, round] = RM.OBJECTS[o.kind], w = o.w ?? W, d = o.d ?? (round ? w : D), h = o.h ?? H, b = pts ? RM.bbox(pts) : { x: 0, y: 0, X: 6, Y: 4 };
+  const a = o.rot * Math.PI / 180, co = Math.cos(a), si = Math.sin(a), bw = round ? w : Math.abs(w * co) + Math.abs(d * si), bd = round ? d : Math.abs(w * si) + Math.abs(d * co), k = area.objects.indexOf(o) * 0.3;
+  const x = b.x + (o.x ?? (b.X - b.x - bw) / 2 + k), y = b.y + (o.y ?? (b.Y - b.y - bd) / 2 + k), c = [x + bw / 2, y + bd / 2];
+  const at = (u, v) => [c[0] + u * co - v * si, c[1] + u * si + v * co];
+  const p = round ? Array.from({ length: 24 }, (_, i) => at(w / 2 * Math.cos(i * Math.PI / 12), d / 2 * Math.sin(i * Math.PI / 12))) : [at(-w / 2, -d / 2), at(w / 2, -d / 2), at(w / 2, d / 2), at(-w / 2, d / 2)];
+  return { w, d, h, c, box: [x, y, bw, bd], pts: p };
+}
 function stairGeo(s, g, t) {
   const L = t.side === 'front' || t.side === 'back' ? g.w : g.d, w = Math.min(t.w ?? STD.stair.w, L);
   const off = Math.min(t.off ?? (L - w) / 2, L - w), n = t.steps ?? Math.max(1, Math.ceil(g.h / 0.2 - 0.01) - 1), run = 0.28;
@@ -103,6 +112,11 @@ function plan(area, { mm = 0.05, active = '' } = {}) {
       dim(g.at(0, g.d), g.at(0, 0), unit(sub(g.at(0, 0), g.at(g.w, 0))), 5 + left, ca(s.d) + fmt(g.d), { active: active === `stages.${i}.d`, guess: s.d == null });
     }
   });
+  area.objects.forEach((o, i) => {
+    const g = objGeo(area, o, sol?.pts), act = active.startsWith(`objects.${i}.`);
+    poly('OBJEKT', g.pts, { fill: true, active: act });
+    if (o.name.length * 1.3 * mm <= g.box[2] * 1.6) text('OBJEKT', g.c, o.name, { size: 2.3 }); // Name nur, wenn er passt
+  });
   return P;
 }
 function facts(area) {
@@ -126,7 +140,7 @@ function bounds(P) {
   return pts.length ? RM.bbox(pts) : { x: 0, y: 0, X: 1, Y: 1 };
 }
 
-const LIGHT = { bg: '#ffffff', BODEN: '#f4f4f1', WAND: '#23262b', OEFFNUNG: '#ffffff', ink: '#23262b', MASS: '#5b626c', BUEHNE: '#ffd9a0', BUEHNE_S: '#a85b00', TREPPE: '#fff0d6', guess: '#7d8590', active: '#e0062e' };
+const LIGHT = { bg: '#ffffff', BODEN: '#f4f4f1', WAND: '#23262b', OEFFNUNG: '#ffffff', ink: '#23262b', MASS: '#5b626c', BUEHNE: '#ffd9a0', BUEHNE_S: '#a85b00', TREPPE: '#fff0d6', OBJEKT: '#dbe5ee', guess: '#7d8590', active: '#e0062e' };
 // f: Welt -> Pixel, pxmm: Pixel je Papier-mm
 function drawCanvas(ctx, P, f, pxmm, C = LIGHT) {
   ctx.lineJoin = 'round';
@@ -153,7 +167,7 @@ function drawCanvas(ctx, P, f, pxmm, C = LIGHT) {
 function dxf(area) {
   const P = plan(area, { mm: 0.05 }), o = [], w = (...a) => { for (let i = 0; i < a.length; i += 2) o.push(a[i], a[i + 1]); };
   const n = v => v.toFixed(4), esc = s => s.replace(/[\r\n]/g, ' ').replace(/[^\x20-\x7e]/g, c => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
-  const COL = { WAND: 7, OEFFNUNG: 4, BUEHNE: 30, PODEST: 32, TREPPE: 40, MASS: 8, DIAGONALE: 9, TEXT: 7, ECKE: 9 };
+  const COL = { WAND: 7, OEFFNUNG: 4, BUEHNE: 30, PODEST: 32, TREPPE: 40, OBJEKT: 5, MASS: 8, DIAGONALE: 9, TEXT: 7, ECKE: 9 };
   w(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 6, 0, 'ENDSEC', 0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, Object.keys(COL).length);
   for (const [k, c] of Object.entries(COL)) w(0, 'LAYER', 2, k, 70, 0, 62, c, 6, 'CONTINUOUS');
   w(0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
@@ -178,26 +192,40 @@ const width = (s, size, bold) => {
   ruler.font = `${bold ? 'bold ' : ''}100px Helvetica, Arial, sans-serif`; return ruler.measureText(s).width * size / 100;
 };
 const SCALES = [20, 25, 50, 75, 100, 150, 200, 250, 500, 1000, 2000];
-function pdf(project, areas) {
-  const pt = 72 / 25.4, objs = [], pages = [], N = v => (+v.toFixed(3)).toString();
+// images: { schlüssel: { data (JPEG-Data-URL), w, h } }, logo: ebenso ein Bild
+function pdf(project, areas, { images = {}, logo = null } = {}) {
+  const pt = 72 / 25.4, objs = [], pages = [], pics = [], N = v => (+v.toFixed(3)).toString();
   const rgb = h => [1, 3, 5].map(i => N(parseInt(h.slice(i, i + 2), 16) / 255)).join(' ');
   const WIN = { '–': 0x96, '—': 0x97, '€': 0x80, '„': 0x84, '“': 0x93, '”': 0x94, '’': 0x92, '…': 0x85 };
   const str = s => '(' + [...s].map(c => { const k = WIN[c] ?? c.codePointAt(0); return k > 255 || k < 32 ? '?' : k > 126 || '()\\'.includes(c) ? '\\' + k.toString(8).padStart(3, '0') : c; }).join('') + ')';
+  const page = (pw, ph, area, sub) => { // Seite mit Kopf und Logo
+    const c = [];
+    const T = (x, y, size, t, o = {}) => { // x, y in Punkten
+      const w = o.center ? width(t, size, o.bold) / 2 : 0, co = Math.cos(-(o.rot || 0)), si = Math.sin(-(o.rot || 0)), dy = o.center ? -size * 0.35 : 0;
+      c.push(`BT /${o.bold ? 'B' : 'R'} ${N(size)} Tf ${rgb(o.col || LIGHT.ink)} rg ${N(co)} ${N(si)} ${N(-si)} ${N(co)} ${N(x - w * co - dy * si)} ${N(y - w * si + dy * co)} Tm ${str(t)} Tj ET`);
+    };
+    const I = (im, x, y, w, h) => { let k = pics.indexOf(im); if (k < 0) k = pics.push(im) - 1; c.push(`q ${N(w)} 0 0 ${N(h)} ${N(x)} ${N(y)} cm /I${k} Do Q`); };
+    if (logo) { const k = Math.min(45 / logo.w, 15 / logo.h), w = logo.w * k, h = logo.h * k; I(logo, (pw - 12 - w) * pt, (ph - 8 - h) * pt, w * pt, h * pt); }
+    let name = area.name; const max = (pw - 24 - (logo ? 50 : 0)) * pt; while (name.length > 4 && width(name, 16, true) > max) name = name.slice(0, -2) + '…';
+    T(12 * pt, (ph - 16) * pt, 16, name, { bold: true });
+    T(12 * pt, (ph - 22) * pt, 9, `${project.name.slice(0, 50)}  ·  ${new Date().toLocaleDateString('de-DE')}  ·  ${sub}`, { col: LIGHT.MASS });
+    const p = { pw, ph, c, T, I }; pages.push(p); return p;
+  };
   for (const area of areas) {
+    if (area.room || area.stages.length || area.objects.length) planPage(area);
+    extraPages(area);
+  }
+  function planPage(area) {
     let best;
     for (const [pw, ph] of [[297, 210], [210, 297]]) for (const s of SCALES) {
       const f = facts(area), foot = 14 + Math.ceil(f.length / 3) * 9, P = plan(area, { mm: s / 1000 }), b = bounds(P);
       const fit = (b.X - b.x) * 1000 / s <= pw - 24 && (b.Y - b.y) * 1000 / s <= ph - 40 - foot;
       if (fit || s === SCALES.at(-1)) { if (!best || s < best.s) best = { pw, ph, s, P, b, f, foot }; break; }
     }
-    const { pw, ph, s, P, b, f, foot } = best, k = 1000 / s, c = [];
+    const { pw, ph, s, P, b, f, foot } = best, k = 1000 / s, { c, T } = page(pw, ph, area, `Maßstab 1:${s} (A4, Druck ohne Anpassung)`);
     const ox = (pw - (b.X - b.x) * k) / 2, oy = 28 + (ph - 40 - foot - (b.Y - b.y) * k) / 2;
     const F = p => [(ox + (p[0] - b.x) * k) * pt, (ph - oy - (p[1] - b.y) * k) * pt];
-    const T = (x, y, size, t, o = {}) => { // x, y in Punkten
-      const w = o.center ? width(t, size, o.bold) / 2 : 0, co = Math.cos(-(o.rot || 0)), si = Math.sin(-(o.rot || 0)), dy = o.center ? -size * 0.35 : 0;
-      c.push(`BT /${o.bold ? 'B' : 'R'} ${N(size)} Tf ${rgb(o.col || LIGHT.ink)} rg ${N(co)} ${N(si)} ${N(-si)} ${N(co)} ${N(x - w * co - dy * si)} ${N(y - w * si + dy * co)} Tm ${str(t)} Tj ET`);
-    };
-    for (const e of P) {
+    for (const e of [...P.filter(e => e.k !== 'text'), ...P.filter(e => e.k === 'text')]) {
       if (e.k === 'text') {
         const [x, y] = F(e.p), z = e.size * pt;
         if (e.box) { const w = width(e.s, z, e.bold); c.push(`${rgb(e.layer === 'DIAGONALE' ? LIGHT.BODEN : LIGHT.BUEHNE)} rg ${N(x - w / 2 - 1.5)} ${N(y - z * 0.6)} ${N(w + 3)} ${N(z * 1.2)} re f`); }
@@ -208,19 +236,55 @@ function pdf(project, areas) {
       if (e.fill) c.push(`${rgb(LIGHT[e.layer] || LIGHT.bg)} rg`);
       c.push(pts.map((p, i) => `${N(p[0])} ${N(p[1])} ${i ? 'l' : 'm'}`).join(' ') + (e.k === 'line' || e.open ? ' S' : e.layer === 'BODEN' ? ' h f' : e.fill ? ' h B' : ' h S'));
     }
-    T(12 * pt, (ph - 16) * pt, 16, area.name, { bold: true });
-    T(12 * pt, (ph - 22) * pt, 9, `${project.name}  ·  ${new Date().toLocaleDateString('de-DE')}  ·  Maßstab 1:${s} (A4, Druck ohne Anpassung)`, { col: LIGHT.MASS });
     f.forEach(([a, v], i) => { const x = (12 + (i % 3) * (pw - 24) / 3) * pt, y = (foot - 8 - Math.floor(i / 3) * 9) * pt; T(x, y + 10, 7.5, a, { col: LIGHT.MASS }); T(x, y, pw < 250 ? 8 : 9.5, v, { bold: true }); });
-    pages.push({ pw, ph, c: c.join('\n') });
   }
+  // Notiz, Aufmaßblatt und Fotos auf A4 hoch, laufend umbrochen
+  function extraPages(area) {
+    let p, y; const L = 12 * pt, R = 198 * pt, fresh = () => { p = page(210, 297, area, 'Aufmaß'); y = 262 * pt; };
+    const need = h => { if (!p || y - h < 14 * pt) fresh(); };
+    const head = (t, h = 0) => { need(26 + h); y -= 14; p.T(L, y, 12, t, { bold: true }); y -= 8; };
+    if (area.note.trim()) {
+      head('Notiz');
+      for (const para of area.note.split('\n')) {
+        let row = ''; const out = () => { need(14); y -= 13; if (row) p.T(L, y, 10, row); row = ''; };
+        for (let w of para.split(/\s+/)) {
+          while (width(w, 10) > R - L) { if (row) out(); let n = w.length; while (width(w.slice(0, n), 10) > R - L) n = Math.floor(n * 0.9); row = w.slice(0, n); w = w.slice(n); out(); }
+          if (row && width(row + ' ' + w, 10) > R - L) out();
+          row = row ? row + ' ' + w : w;
+        }
+        out();
+      }
+      y -= 10;
+    }
+    const m = RM.targets(area).map(t => [t.label, RM.get(area, t.path)]).filter(([, v]) => v != null);
+    if (m.length) {
+      head('Maße');
+      for (const [a, v] of m) { need(15); y -= 14; p.T(L, y, 9.5, a); const s = fmt(v, 3) + ' m'; p.T(L + 380 - width(s, 9.5, true), y, 9.5, s, { bold: true }); p.c.push(`${rgb('#d5d8dc')} RG 0.4 w [] 0 d ${N(L)} ${N(y - 4)} m ${N(L + 380)} ${N(y - 4)} l S`); }
+      y -= 14;
+    }
+    for (const f of area.photos) {
+      const im = images[f.img]; if (!im) continue;
+      const k = Math.min((R - L) / f.w, 118 * pt / f.h), w = f.w * k, h = f.h * k; head(f.name, h);
+      y -= h; p.I(im, L, y, w, h);
+      for (const q of f.marks) {
+        const [a, b] = [q.a, q.b].map(z => [L + z[0] * w, y + h - z[1] * h]), t = q.len == null ? '?' : fmt(q.len) + ' m', tw = width(t, 10, true), c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        for (const [col, lw] of [['#ffffff', 3.4], [LIGHT.active, 1.6]]) p.c.push(`${rgb(col)} RG ${lw} w [] 0 d ${N(a[0])} ${N(a[1])} m ${N(b[0])} ${N(b[1])} l S`);
+        p.c.push(`1 1 1 rg ${N(c[0] - tw / 2 - 3)} ${N(c[1] - 7)} ${N(tw + 6)} 14 re f`); p.T(c[0], c[1], 10, t, { center: true, bold: true });
+      }
+      y -= 8;
+    }
+  }
+  if (!pages.length) page(210, 297, areas[0] || { name: project.name }, 'Aufmaß');
   objs[1] = '<< /Type /Catalog /Pages 2 0 R >>';
   objs[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
   objs[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
+  const first = 5 + 2 * pages.length, xo = pics.map((_, i) => `/I${i} ${first + i} 0 R`).join(' ');
   const kids = pages.map((p, i) => {
-    const a = 5 + 2 * i;
-    objs[a] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${N(p.pw * pt)} ${N(p.ph * pt)}] /Resources << /Font << /R 3 0 R /B 4 0 R >> >> /Contents ${a + 1} 0 R >>`;
-    objs[a + 1] = `<< /Length ${p.c.length} >>\nstream\n${p.c}\nendstream`; return a + ' 0 R';
+    const a = 5 + 2 * i, body = p.c.join('\n');
+    objs[a] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${N(p.pw * pt)} ${N(p.ph * pt)}] /Resources << /Font << /R 3 0 R /B 4 0 R >> /XObject << ${xo} >> >> /Contents ${a + 1} 0 R >>`;
+    objs[a + 1] = `<< /Length ${body.length} >>\nstream\n${body}\nendstream`; return a + ' 0 R';
   });
+  pics.forEach((im, i) => { const d = atob(im.data.split(',')[1]); objs[first + i] = `<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${d.length} >>\nstream\n${d}\nendstream`; });
   objs[2] = `<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${kids.length} >>`;
   let out = '%PDF-1.4\n'; const off = [];
   for (let i = 1; i < objs.length; i++) { off[i] = out.length; out += `${i} 0 obj\n${objs[i]}\nendobj\n`; }
@@ -228,5 +292,5 @@ function pdf(project, areas) {
   out += `xref\n0 ${objs.length}\n0000000000 65535 f \n` + off.slice(1).map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
   return out;
 }
-Object.assign(RM, { plan, facts, bounds, drawCanvas, dxf, pdf, stageGeo, stairGeo, openGeo, LIGHT });
+Object.assign(RM, { plan, facts, bounds, drawCanvas, dxf, pdf, stageGeo, objGeo, stairGeo, openGeo, LIGHT });
 })();

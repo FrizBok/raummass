@@ -5,8 +5,8 @@ const root = path.join(__dirname, '..'), out = process.argv[2];
   const T = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
   const srv = http.createServer((q, s) => { const f = path.join(root, q.url === '/' ? 'index.html' : q.url.split('?')[0]); if (!fs.existsSync(f)) { s.writeHead(404); return s.end(); } s.writeHead(200, { 'content-type': T[path.extname(f)] || 'text/plain' }); s.end(fs.readFileSync(f)); }).listen(0);
   const url = `http://localhost:${srv.address().port}/`, br = await chromium.launch();
-  const errs = [], page = await br.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, acceptDownloads: true });
-  page.on('pageerror', e => errs.push(e.message)); page.on('console', m => m.type() === 'error' && errs.push(m.text()));
+  let jsonFile; const errs = [], page = await br.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, acceptDownloads: true });
+  page.setDefaultTimeout(6000); page.on('pageerror', e => errs.push(e.message)); page.on('console', m => m.type() === 'error' && errs.push(m.text()));
   await page.addInitScript(() => {
     const L = {}, ch = { uuid: '02a6c0d1-0451-4000-b000-fb3210111989', properties: { write: true, indicate: true }, addEventListener: (_, f) => L.f = f, startNotifications: async () => {}, writeValueWithResponse: async b => (window.sent ??= []).push([...b]) };
     const dev = { name: 'Bosch GLM100-25C x1234', addEventListener: (_, f) => L.lost = f, gatt: { connect: async () => { window.conns = (window.conns || 0) + 1; return { getPrimaryServices: async () => [{ uuid: '02a6c0d0', getCharacteristics: async () => [ch] }] }; }, disconnect() {} } };
@@ -40,11 +40,23 @@ const root = path.join(__dirname, '..'), out = process.argv[2];
   await page.fill('[data-in="room.walls.2.len"]', 'abc'); await page.keyboard.press('Enter'); assert.equal((await store()).areas[0].room.walls[2].len, 12.6);
   await page.check('[data-skew]'); assert.ok((await store()).areas[0].room.diags.length === 1); await snap('6-schief');
   await click('#undo'); await click('#undo'); assert.equal((await store()).areas[0].room.walls[2].len, null);
+  // Objekte, Fotos, Notiz, Logo
+  const pick = async (sel, file) => { const [c] = await Promise.all([page.waitForEvent('filechooser'), click(sel)]); await c.setFiles(file); };
+  await click('[data-tab=obj]'); await click('[data-do=object]'); await page.evaluate(() => shot(2.2)); await click('[data-oturn="0"]'); await click('[data-ocopy="0"]');
+  await page.selectOption('#okind', 'speaker'); await click('[data-do=object]');
+  a = (await store()).areas[0]; assert.deepEqual([a.objects.length, a.objects[0].w, a.objects[1].rot], [3, 2.2, 45]); await snap('6b-objekte');
+  await click('#mode'); await page.waitForTimeout(100); await snap('6c-objekte3d'); await click('#mode');
+  await click('[data-tab=photo]'); await pick('[data-do=photo]', path.join(root, 'icon-512.png')); await page.waitForSelector('[data-out=photo]'); await page.waitForTimeout(200);
+  await page.mouse.move(b.x + 130, b.y + 90); await page.mouse.down(); await page.mouse.move(b.x + 250, b.y + 95, { steps: 4 }); await page.mouse.up();
+  await page.evaluate(() => shot(3.21)); await page.fill('#note', 'Strom links, Zufahrt über Hof'); await click('#title'); await click('[data-do=close]');
+  a = (await store()).areas[0]; assert.equal(a.photos[0].marks[0].len, 3.21); assert.match(a.note, /Zufahrt/); assert.match(a.sheet[0].label, /Foto 1, Maß 1/); await snap('6d-foto');
+  await click('[data-tab=out]'); await pick('[data-do=logo]', path.join(root, 'icon-192.png')); await page.waitForSelector('.logo');
+  await click('[data-tab=photo]'); { const [d] = await Promise.all([page.waitForEvent('download'), click('[data-out=photo]')]); assert.match(d.suggestedFilename(), /jpg$/); if (out) fs.copyFileSync(await d.path(), path.join(out, 'foto.jpg')); }
   // Export
   await click('[data-tab=out]'); await snap('7-export');
-  for (const [k, sig] of [['pdf', '%PDF'], ['pdfall', '%PDF'], ['png', '\x89PNG'], ['dxf', '0\r\nSEC'], ['json', '{']]) {
+  for (const [k, sig] of [['pdf', '%PDF'], ['pdfall', '%PDF'], ['png', '\x89PNG'], ['dxf', '0\r\nSEC'], ['csv', '\xef\xbb\xbf'], ['json', '{']]) {
     await page.evaluate(() => { navigator.canShare = undefined; });
-    const [d] = await Promise.all([page.waitForEvent('download'), click(`[data-out=${k}]`)]), f = fs.readFileSync(await d.path());
+    const [d] = await Promise.all([page.waitForEvent('download'), click(`[data-out=${k}]`)]), f = fs.readFileSync(await d.path()); if (k === 'json') jsonFile = f;
     assert.ok(f.toString('latin1').startsWith(sig), k); if (out) fs.copyFileSync(await d.path(), path.join(out, 'export-' + k + '-' + d.suggestedFilename()));
   }
   // Verbindungsabbruch: verbindet sich selbst neu
@@ -60,6 +72,9 @@ const root = path.join(__dirname, '..'), out = process.argv[2];
   await page.reload(); assert.equal(await page.locator('[data-open]').count(), 1);
   await page.setViewportSize({ width: 1280, height: 800 }); await click('[data-open]'); await snap('11-desktop');
   await page.emulateMedia({ colorScheme: 'dark' }); await page.waitForTimeout(100); await snap('12-dunkel');
+  // Projektdatei auf einem anderen Gerät laden: Foto kommt mit
+  { const cx = await br.newContext(), q = await cx.newPage(); q.on('pageerror', e => errs.push('Laden: ' + e.message)); await q.goto(url); const [c] = await Promise.all([q.waitForEvent('filechooser'), q.click('[data-do=import]')]); await c.setFiles({ name: 'p.json', mimeType: 'application/json', buffer: jsonFile }); await q.click('[data-tab=photo]');
+    assert.equal(await q.evaluate(async () => RM.isJpeg(await RM.img.get(JSON.parse(localStorage['raummass.v1'])[0].areas[0].photos[0].img))), true); await cx.close(); }
   // Einzeldatei, direkt geöffnet
   if (fs.existsSync(path.join(root, 'dist/raummass.html'))) { const p2 = await br.newPage(); p2.on('pageerror', e => errs.push('Einzeldatei: ' + e.message)); await p2.goto('file://' + path.join(root, 'dist/raummass.html')); assert.equal(await p2.innerText('h1'), 'Raummaß'); console.log('file:// sicherer Kontext:', await p2.evaluate(() => isSecureContext)); }
   assert.deepEqual(errs, []); console.log('Browser-Test bestanden'); await br.close(); srv.close();

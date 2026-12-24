@@ -21,3 +21,5 @@
 **Risiko:** Protokoll ist für den GLM 100-25 C nicht bestätigt. Daher Verbindungstest mit Rohdaten-Protokoll in der App und Handeingabe als Rückfall.
 
 **Eigene Entscheidungen:** reines HTML/JS ohne Framework; fremden Code ohne Lizenz nicht übernehmen, nur Protokollfakten.
+
+**Erweiterung (nach Bosch-PRO-Funktionsliste):** Objekte im Plan, Foto-Aufmaß, Notizen, eigenes Logo im PDF, gespeicherte und zugeordnete Messwerte mit CSV. Nicht umgesetzt: AR-Scan (im iPhone-Browser nicht möglich), automatischer Geräteabgleich (braucht Server), Logo im DXF.

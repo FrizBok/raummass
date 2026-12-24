@@ -13,9 +13,9 @@ function faces(area) {
       F.push({ v: [up(g.p, z), up(g.q, z), up(g.q, Z), up(g.p, Z)], c: o.kind, o: 2, cull: true });
     }
   }
-  const box = (p, h, c, o, lines) => {
-    p.forEach((a, i) => { const b = p[(i + 1) % p.length]; F.push({ v: [up(b, 0), up(a, 0), up(a, h), up(b, h)], c: c + 'side', o, cull: true }); });
-    F.push({ v: p.map(q => up(q, h)), c, o, lines });
+  const box = (p, h, c, o, lines, z = 0) => {
+    p.forEach((a, i) => { const b = p[(i + 1) % p.length]; F.push({ v: [up(b, z), up(a, z), up(a, z + h), up(b, z + h)], c: c + 'side', o, cull: true }); });
+    F.push({ v: p.map(q => up(q, z + h)), c, o, lines });
   };
   for (const s of area.stages) {
     const g = RM.stageGeo(area, s, sol?.pts), lines = [];
@@ -33,6 +33,10 @@ function faces(area) {
       }
     }
     box(g.pts, g.h, 'stage', 3, lines);
+  }
+  for (const o of area.objects) { // Objekte auf einer Bühne stehen auf deren Höhe
+    const g = RM.objGeo(area, o, sol?.pts), on = area.stages.map(s => RM.stageGeo(area, s, sol?.pts)).find(q => RM.inside(g.c, q.pts));
+    box(g.pts, g.h, 'object', on ? 4 : 3, null, on ? on.h : 0);
   }
   return F;
 }
