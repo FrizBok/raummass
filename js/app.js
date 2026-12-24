@@ -63,10 +63,11 @@ function put(path, v) {
 async function connect(all) {
   try { await laser.connect(all); $('dlg').open && $('dlg').close(); }
   catch (e) {
-    if (e.message === 'nobluetooth') return laserDialog();
-    if (e.name === 'NotFoundError' && laser.state === 'off' && !laser.log.length) return;
-    laserDialog(e.message === 'unknown' ? 'Das Gerät ist verbunden, meldet aber einen unbekannten Bluetooth-Dienst. Kopiere bitte das Protokoll unten und schick es an Claude.'
-      : e.name === 'NotFoundError' ? 'Kein Gerät ausgewählt.' : 'Verbindung fehlgeschlagen: ' + e.message);
+    const m = e?.message, st = e?.step;
+    if (m === 'nobluetooth') return laserDialog();
+    laserDialog(m === 'unknown' ? 'Der Laser ist verbunden, aber ich finde den Kanal für die Messwerte nicht. Kopiere bitte das Protokoll unten und schick es an Claude.'
+      : st === 'Auswahl' ? `Es wurde kein Gerät ausgewählt (${m}). Taucht der Laser nicht auf, tippe auf „Alle Geräte zeigen“ und prüfe, ob dein Browser in den Einstellungen Bluetooth benutzen darf.`
+      : `Fehler beim Schritt „${st || 'Start'}“: ${m || RM.errText(e)}. Laser aus- und wieder einschalten, Bluetooth am Laser aktivieren und noch einmal verbinden. Hilft das nicht, schick das Protokoll unten an Claude.`);
   }
 }
 function laserDialog(msg = '') {
@@ -75,7 +76,7 @@ function laserDialog(msg = '') {
   ${navigator.bluetooth ? `<ol><li>Laser einschalten und am Gerät Bluetooth aktivieren.</li><li>Die Bosch-App auf dem Handy ganz schließen. Der Laser nimmt nur eine Verbindung an.</li><li>Unten verbinden und den Laser in der Liste auswählen.</li></ol>
   <div class="row">${laser.state === 'off' ? '<button class="main" data-do="connect">Verbinden</button><button data-do="connectall">Alle Geräte zeigen</button>' : '<button data-do="disconnect">Trennen</button>'}</div>`
   : `<p><b>Dieser Browser kann kein Bluetooth.</b></p><p>${ios ? 'Öffne diese Seite auf iPhone und iPad in der App „Bluefy“ aus dem App Store.' : 'Öffne diese Seite in Chrome oder Edge.'} Maße kannst du hier trotzdem von Hand eintragen.</p>`}
-  <h2>Protokoll</h2><pre id="log">${esc(laser.log.join('\n') || 'Noch keine Daten.')}</pre><div class="row"><button data-do="copylog">Protokoll kopieren</button><button data-do="close">Schließen</button></div>`);
+  <h2>Protokoll <span class="dim">Version ${RM.VERSION}</span></h2><pre id="log">${esc(laser.log.join('\n') || 'Noch keine Daten.')}</pre><div class="row"><button data-do="copylog">Protokoll kopieren</button><button data-do="close">Schließen</button></div>`);
 }
 
 // ---------- Projektliste ----------

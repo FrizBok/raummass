@@ -9,7 +9,7 @@ const root = path.join(__dirname, '..'), out = process.argv[2];
   page.setDefaultTimeout(6000); page.on('pageerror', e => errs.push(e.message)); page.on('console', m => m.type() === 'error' && errs.push(m.text()));
   await page.addInitScript(() => {
     const L = {}, ch = { uuid: '02a6c0d1-0451-4000-b000-fb3210111989', properties: { write: true, indicate: true }, addEventListener: (_, f) => L.f = f, startNotifications: async () => {}, writeValueWithResponse: async b => (window.sent ??= []).push([...b]) };
-    const dev = { name: 'Bosch GLM100-25C x1234', addEventListener: (_, f) => L.lost = f, gatt: { connect: async () => { window.conns = (window.conns || 0) + 1; return { getPrimaryServices: async () => [{ uuid: '02a6c0d0', getCharacteristics: async () => [ch] }] }; }, disconnect() {} } };
+    const dev = { name: 'Bosch GLM100-25C x1234', addEventListener: (_, f) => L.lost = f, gatt: { connect: async () => { window.conns = (window.conns || 0) + 1; return { getPrimaryService: async u => { if (!u.startsWith('02a6c0d0')) throw undefined; return { uuid: u, getCharacteristics: async () => [ch] }; } }; }, disconnect() {} } };
     Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice: async o => { window.req = o; return dev; } } });
     let id = 0; window.lost = () => L.lost();
     window.shot = (v, mode = 1) => { const d = new Uint8Array(16), w = new DataView(d.buffer); d[0] = mode << 2 | 2; w.setUint16(2, ++id, true); w.setFloat32(4, v, true); L.f({ target: { value: new DataView(RM.frame(0x55, [...d]).buffer) } }); };
