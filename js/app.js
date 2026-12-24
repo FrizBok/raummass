@@ -81,7 +81,7 @@ function laserDialog(msg = '') {
 
 // ---------- Projektliste ----------
 function renderList() {
-  $('list').innerHTML = `<h1>Raummaß</h1><p class="dim">Räume und Bühnen mit dem Laser aufmessen. Alles bleibt auf diesem Gerät.</p>
+  $('list').innerHTML = `<h1>Raummaß</h1><p class="dim">Räume und Bühnen mit dem Laser aufmessen. Alles bleibt auf diesem Gerät. Version ${RM.VERSION}</p>
   <ul class="projects">${[...projects].sort((a, b) => b.changed - a.changed).map(p => `<li><button class="open" data-open="${esc(p.id)}"><b>${esc(p.name)}</b><span class="dim">${p.areas.length} ${p.areas.length === 1 ? 'Bereich' : 'Bereiche'} · ${new Date(p.changed).toLocaleDateString('de-DE')}</span></button><button class="del" data-delp="${esc(p.id)}">Löschen</button></li>`).join('')}</ul>
   <div class="row"><button class="main" data-do="newproject">Neues Projekt</button><button data-do="import">Projektdatei laden</button></div>`;
 }

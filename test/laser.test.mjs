@@ -1,5 +1,5 @@
 // Verbindung gegen nachgebaute, auch eigenwillige Browser (Fehler ohne Inhalt, fehlende Funktionen)
-import test from 'node:test'; import assert from 'node:assert/strict'; import '../js/glm.js';
+import { readFileSync } from 'node:fs'; import test from 'node:test'; import assert from 'node:assert/strict'; import '../js/glm.js';
 const { RM } = globalThis, A = '02a6c0d0-0451-4000-b000-fb3210111989', K = '02a6c0d1-0451-4000-b000-fb3210111989';
 function setup(o = {}) {
   const t = { sent: [], events: [], conns: 0 };
@@ -27,3 +27,8 @@ test('Fehler nennen den Schritt, nie undefined', async () => {
   assert.equal((await msg({ ch: { writeValue: async () => { throw undefined; } } })).step, 'Messwerte einschalten');
 });
 test('nur volle Kennungen in der Geräteauswahl', async () => { const t = setup(); await t.laser.connect(); assert.ok(t.req.optionalServices.every(x => /^[0-9a-f-]{36}$/.test(x))); });
+test('Versionsnummer überall gleich, damit kein Browser alte Dateien mischt', () => {
+  const r = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), v = String(RM.VERSION), h = r('index.html');
+  assert.equal(r('sw.js').match(/raummass-(\d+)/)[1], v);
+  const q = [...h.matchAll(/(?:src|href)="(?:js\/\w+\.js|style\.css)(?:\?v=(\d+))?"/g)]; assert.equal(q.length, 8); for (const m of q) assert.equal(m[1], v);
+});
