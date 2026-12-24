@@ -10,6 +10,22 @@ function faces(area) {
     F.push({ v: sol.pts.map(p => up(p, 0)), c: 'floor', o: 0 });
     sol.pts.forEach((a, i) => { const b = sol.pts[(i + 1) % sol.pts.length]; const L = RM.dist(a, b) || 1, top = RM.wallTop(cells, a, b).reverse().map(([t, z]) => up([a[0] + (b[0] - a[0]) * t / L, a[1] + (b[1] - a[1]) * t / L], z)); F.push({ v: [up(a, 0), up(b, 0), ...(top.length ? top : [up(b, H), up(a, H)])], c: 'wall', o: 1, cull: true }); });
     for (const c of cells) if (c.wall != null) F.push({ v: c.poly.map(p => up(p, c.z[0] * p[0] + c.z[1] * p[1] + c.z[2])), c: 'roof', o: 5, alpha: 0.35 });
+    const Z = (f, p) => f[0] * p[0] + f[1] * p[1] + f[2];
+    for (const c of cells) if (c.dormer != null) { // Wangen und Front der Gaube
+      const g = RM.roofGeo(r, sol, r.roofs[c.dormer]);
+      c.poly.forEach((a, i) => {
+        const b = c.poly[(i + 1) % c.poly.length], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], t = Z(g.s.along, m) - g.off, u = Z(g.s.dist, m);
+        const side = Math.abs(t) < 1e-6 || Math.abs(t - g.w) < 1e-6, front = g.front > 1e-6 && Math.abs(u - g.front) < 1e-6;
+        if ((side || front) && RM.dist(a, b) > 1e-6) F.push({ v: [up(a, Z(c.base, a)), up(b, Z(c.base, b)), up(b, Z(c.z, b)), up(a, Z(c.z, a))], c: 'wall', o: 5, alpha: 0.7 });
+      });
+    }
+    for (const o of r.roofs) {
+      const g = RM.roofGeo(r, sol, o); if (!g?.ok) continue;
+      if (o.kind !== 'dormer') { F.push({ v: g.v, c: 'window', o: 6 }); continue; }
+      if (o.winW == null || o.winH == null) continue;
+      const w = Math.min(o.winW, g.w), t = g.off + (g.w - w) / 2, z = Math.max(o.winSill ?? 0.9, g.front > 1e-6 ? g.rise(g.front) : 0), y = Math.min(z + o.winH, g.h); if (y - z < 0.01) continue;
+      const p = g.s.P(t, g.front), q = g.s.P(t + w, g.front); F.push({ v: [up(p, z), up(q, z), up(q, y), up(p, y)], c: 'window', o: 6, cull: true });
+    }
     for (const o of r.openings) {
       const g = RM.openGeo(r, sol, o), top = RM.wallTop(cells, sol.pts[o.wall], sol.pts[(o.wall + 1) % sol.pts.length]), M = Math.min(H, RM.topAt(top, g.off), RM.topAt(top, g.off + g.w)), z = g.sill, Z = Math.min(z + g.h, M);
       if (Z - z < 0.01) continue;

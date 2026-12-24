@@ -9,7 +9,7 @@ const SIDES = { front: 'vorne', left: 'links', right: 'rechts', back: 'hinten' }
 
 const mkRoom = (defs, turns) => ({
   height: null, walls: defs.map(d => ({ len: null, def: d })),
-  corners: turns.map(t => ({ turn: t, free: false })), diags: [], openings: [],
+  corners: turns.map(t => ({ turn: t, free: false })), diags: [], openings: [], roofs: [],
 });
 const SHAPES = {
   rect: () => mkRoom([5, 4, 5, 4], [90, 90, 90, 90]),
@@ -47,6 +47,7 @@ function cleanRoom(r) {
     corners: r.corners.map(c => ({ turn: num(c?.turn, -180, 180) ?? 90, free: !!c?.free })),
     diags: arr(r.diags).filter(d => idx(d?.a) && idx(d?.b) && d.a !== d.b).map(d => ({ a: d.a, b: d.b, len: pos(d.len) })),
     openings: arr(r.openings).filter(o => idx(o?.wall)).map(o => ({ kind: o.kind === 'window' ? 'window' : 'door', wall: o.wall, off: num(o.off), w: pos(o.w), h: pos(o.h), sill: num(o.sill) })),
+    roofs: arr(r.roofs).filter(o => idx(o?.wall) && r.walls[o.wall]?.slope).map(o => ({ kind: o.kind === 'dormer' ? 'dormer' : 'skylight', wall: o.wall, off: num(o.off), w: pos(o.w), h: pos(o.h), sill: num(o.sill), front: num(o.front), roof: o.roof === 'gable' ? 'gable' : 'flat', ridge: pos(o.ridge), winW: pos(o.winW), winH: pos(o.winH), winSill: num(o.winSill) })),
   };
 }
 function clean(p) {
@@ -68,6 +69,8 @@ function clean(p) {
   };
 }
 
+const mkRoof = (kind, wall) => ({ kind, wall, off: null, w: null, h: null, sill: null, front: null, roof: 'flat', ridge: null, winW: null, winH: null, winSill: null });
+const roofName = (r, i) => (r.roofs[i].kind === 'dormer' ? 'Gaube ' : 'Dachfenster ') + r.roofs.slice(0, i + 1).filter(x => x.kind === r.roofs[i].kind).length;
 // Alle messbaren Felder in sinnvoller Reihenfolge
 const letter = i => i < 26 ? String.fromCharCode(65 + i) : 'A' + (i - 25);
 function targets(a) {
@@ -81,6 +84,12 @@ function targets(a) {
       const n = (o.kind === 'door' ? 'Tür ' : 'Fenster ') + (r.openings.slice(0, i + 1).filter(x => x.kind === o.kind).length);
       t.push({ path: `room.openings.${i}.w`, label: n + ' Breite', group: 'open' }, { path: `room.openings.${i}.h`, label: n + ' Höhe', group: 'open' }, { path: `room.openings.${i}.off`, label: n + ' Abstand links', group: 'open' });
       if (o.kind === 'window') t.push({ path: `room.openings.${i}.sill`, label: n + ' Brüstung', group: 'open' });
+    });
+    r.roofs.forEach((o, i) => {
+      const n = roofName(r, i), p = `room.roofs.${i}.`, add = (k, l, group = 'open') => t.push({ path: p + k, label: n + ' ' + l, group });
+      add('w', 'Breite');
+      if (o.kind === 'dormer') { add('h', 'Innenhöhe vorne'); if (o.roof === 'gable') add('ridge', 'Firsthöhe'); add('off', 'Abstand links'); add('front', 'Abstand zur Wand', 'place'); add('winW', 'Fenster Breite', 'place'); add('winH', 'Fenster Höhe', 'place'); add('winSill', 'Fenster Brüstung', 'place'); }
+      else { add('h', 'Länge'); add('sill', 'Unterkante'); add('off', 'Abstand links'); }
     });
   }
   a.stages.forEach((s, i) => {
@@ -127,9 +136,10 @@ function editShape(room, i, op) {
     return f;
   }
   room.openings = room.openings.filter(o => o.wall !== i).map(o => ({ ...o, wall: o.wall > i ? o.wall + add : o.wall }));
+  room.roofs = room.roofs.filter(o => o.wall !== i).map(o => ({ ...o, wall: o.wall > i ? o.wall + add : o.wall }));
   room.diags.forEach(d => { if (d.a > i) d.a += add; if (d.b > i) d.b += add; });
   if (add && w.len != null) room.diags.push({ a: i, b: (i + add + 1) % (n + add), len: w.len }); // altes Gesamtmaß behalten
   return room;
 }
-Object.assign(RM, { STD, SIDES, SHAPES, fromPoints, mkStage, mkArea, mkObject, OBJECTS, mkProject, clean, targets, next, get, set, parseLen, fmt, editShape, letter });
+Object.assign(RM, { STD, SIDES, SHAPES, fromPoints, mkStage, mkArea, mkObject, mkRoof, roofName, OBJECTS, mkProject, clean, targets, next, get, set, parseLen, fmt, editShape, letter });
 })();

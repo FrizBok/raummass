@@ -63,7 +63,7 @@ function plan(area, { mm = 0.05, active = '' } = {}) {
   if (r) {
     const n = sol.pts.length, out = outer(sol.pts, THICK);
     poly('BODEN', sol.pts, { fill: true });
-    const roof = RM.ceiling(r, sol).filter(c => c.wall != null);
+    const roof = RM.ceiling(r, sol, true).filter(c => c.wall != null);
     for (const c of roof) poly('SCHRAEGE', c.poly, { fill: true, dash: true, thin: true, active: active.startsWith(`room.walls.${c.wall}.slope`) });
     for (const c of roof) {
       for (const [a, b] of RM.contour(c, 2)) { line('SCHRAEGE', a, b, { thin: true }); text('SCHRAEGE', add(a, sub(b, a), 0.12), '2 m', { size: 2.2, box: true }); }
@@ -71,6 +71,19 @@ function plan(area, { mm = 0.05, active = '' } = {}) {
       let rot = Math.atan2(d[1], d[0]); if (rot > Math.PI / 2 - 0.01 || rot < -Math.PI / 2 - 0.01) rot += Math.PI;
       if (Math.max(...q) - Math.min(...q) > 5 * mm) { const w = c.poly.map(p => (p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]), u = Math.min(...w) + (Math.max(...w) - Math.min(...w)) * 0.7, v = Math.min(...q) + 2.6 * mm; text('SCHRAEGE', add(add(a, d, u), [-d[1], d[0]], v), `Schräge ${s.knee == null || s.run == null || r.height == null ? 'ca. ' : ''}${Math.round(c.angle)}°`, { size: 2.3, rot, box: true }); }
     }
+    r.roofs.forEach((o, i) => {
+      const g = RM.roofGeo(r, sol, o), act = active.startsWith(`room.roofs.${i}.`); if (!g?.ok) return;
+      const c = g.s.P(g.off + g.w / 2, 0), dn = unit(sub(g.s.P(0, 1), g.s.P(0, 0)));
+      if (o.kind === 'dormer') {
+        poly('GAUBE', g.pts, { fill: true, active: act });
+        if (g.gable) line('GAUBE', g.s.P(g.off + g.w / 2, g.front), g.pts[3], { thin: true, active: act });
+        if (o.winW != null && o.winH != null) { const w = Math.min(o.winW, g.w), t = g.off + (g.w - w) / 2; poly('FENSTER', [g.s.P(t, g.front), g.s.P(t + w, g.front), g.s.P(t + w, g.front + 0.08), g.s.P(t, g.front + 0.08)], { fill: true, active: act }); }
+        text('GAUBE', add(c, dn, g.front + RM.dist(g.pts[1], g.pts[2]) / 2), RM.roofName(r, i), { size: 2.3, box: true, active: act });
+      } else {
+        poly('FENSTER', g.pts, { fill: true, active: act });
+        line('FENSTER', g.pts[0], g.pts[2], { thin: true, active: act }); line('FENSTER', g.pts[1], g.pts[3], { thin: true, active: act });
+      }
+    });
     sol.pts.forEach((p, i) => {
       const j = (i + 1) % n;
       poly('WAND', [p, sol.pts[j], out[j], out[i]], { fill: true, wall: i, active: active === `room.walls.${i}.len` });
@@ -150,7 +163,7 @@ function bounds(P) {
   return pts.length ? RM.bbox(pts) : { x: 0, y: 0, X: 1, Y: 1 };
 }
 
-const LIGHT = { bg: '#ffffff', BODEN: '#f4f4f1', SCHRAEGE: '#e3e6f2', WAND: '#23262b', OEFFNUNG: '#ffffff', ink: '#23262b', MASS: '#5b626c', BUEHNE: '#ffd9a0', BUEHNE_S: '#a85b00', TREPPE: '#fff0d6', OBJEKT: '#dbe5ee', guess: '#7d8590', active: '#e0062e' };
+const LIGHT = { bg: '#ffffff', BODEN: '#f4f4f1', SCHRAEGE: '#e3e6f2', GAUBE: '#fbfbfa', FENSTER: '#a9d0ea', WAND: '#23262b', OEFFNUNG: '#ffffff', ink: '#23262b', MASS: '#5b626c', BUEHNE: '#ffd9a0', BUEHNE_S: '#a85b00', TREPPE: '#fff0d6', OBJEKT: '#dbe5ee', guess: '#7d8590', active: '#e0062e' };
 // f: Welt -> Pixel, pxmm: Pixel je Papier-mm
 function drawCanvas(ctx, P, f, pxmm, C = LIGHT) {
   ctx.lineJoin = 'round';
@@ -177,7 +190,7 @@ function drawCanvas(ctx, P, f, pxmm, C = LIGHT) {
 function dxf(area) {
   const P = plan(area, { mm: 0.05 }), o = [], w = (...a) => { for (let i = 0; i < a.length; i += 2) o.push(a[i], a[i + 1]); };
   const n = v => v.toFixed(4), esc = s => s.replace(/[\r\n]/g, ' ').replace(/[^\x20-\x7e]/g, c => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
-  const COL = { WAND: 7, SCHRAEGE: 5, OEFFNUNG: 4, BUEHNE: 30, PODEST: 32, TREPPE: 40, OBJEKT: 5, MASS: 8, DIAGONALE: 9, TEXT: 7, ECKE: 9 };
+  const COL = { WAND: 7, SCHRAEGE: 5, GAUBE: 3, FENSTER: 4, OEFFNUNG: 4, BUEHNE: 30, PODEST: 32, TREPPE: 40, OBJEKT: 5, MASS: 8, DIAGONALE: 9, TEXT: 7, ECKE: 9 };
   w(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 6, 0, 'ENDSEC', 0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, Object.keys(COL).length);
   for (const [k, c] of Object.entries(COL)) w(0, 'LAYER', 2, k, 70, 0, 62, c, 6, 'CONTINUOUS');
   w(0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');

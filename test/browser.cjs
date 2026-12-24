@@ -69,7 +69,12 @@ const root = path.join(__dirname, '..'), out = process.argv[2];
   await click('#areas [data-do=add]'); await click('[data-new=roof]'); await page.evaluate(() => { shot(6); shot(5); shot(2.5); shot(1); shot(1.5); shot(0.8); shot(1.7); });
   { const r = (await store()).areas.at(-1).room; assert.deepEqual([r.height, r.walls[0].slope, r.walls[2].slope], [2.5, { knee: 1, run: 1.5 }, { knee: 0.8, run: 1.7 }]); }
   await page.waitForTimeout(2800); await snap('13-dach'); await click('#mode'); await snap('14-dach3d'); await click('#mode'); await click('[data-tab=out]'); await snap('15-dachwerte'); await click('[data-tab=room]');
-  await click('[data-dslope="2"]'); await click('[data-do=slope]'); assert.ok((await store()).areas.at(-1).room.walls[1].slope);
+  await click('[data-tab=open]'); await click('[data-addroof=dormer]'); await page.evaluate(() => { shot(2); shot(2.2); shot(0.8); }); await page.fill('[data-in="room.roofs.0.winW"]', '1,4'); await page.keyboard.press('Enter'); await page.fill('[data-in="room.roofs.0.winH"]', '1,0'); await page.keyboard.press('Enter');
+  await click('[data-addroof=skylight]'); await page.selectOption('[data-rwall="1"]', '2'); await page.evaluate(() => { shot(0.78); shot(1.18); shot(1.1); shot(1); });
+  await click('[data-addroof=dormer]'); await page.selectOption('[data-rwall="2"]', '2'); await page.selectOption('[data-rform="2"]', 'gable'); await page.fill('[data-in="room.roofs.2.off"]', '3,4'); await page.keyboard.press('Enter');
+  { const f = (await store()).areas.at(-1).room.roofs; assert.deepEqual([f[0].w, f[0].h, f[0].off, f[0].winW, f[1].sill, f[1].wall, f[2].roof], [2, 2.2, 0.8, 1.4, 1.1, 2, 'gable']); }
+  await page.waitForTimeout(2700); await snap('16-gaube'); await click('#mode'); await snap('17-gaube3d'); await click('#mode'); await click('[data-tab=room]');
+  await click('[data-dslope="2"]'); assert.equal((await store()).areas.at(-1).room.roofs.length, 1); await click('[data-do=slope]'); assert.ok((await store()).areas.at(-1).room.walls[1].slope);
   assert.equal(await page.evaluate(() => document.querySelectorAll('#title b').length), 0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'keine Querbreite');
   // Neu laden: alles noch da. Großer Schirm.

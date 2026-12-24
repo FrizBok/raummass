@@ -4,7 +4,7 @@ Web-App zum Aufmessen von Räumen und Bühnen mit dem Bosch GLM 100-25 C über B
 
 **Browser:** Android, Windows, Mac: Chrome oder Edge. iPhone/iPad: App „Bluefy“ (Safari kann kein Bluetooth). Ohne Bluetooth lassen sich alle Maße eintippen.
 
-**Stand Bluetooth:** nach der Bosch-Protokollbeschreibung gebaut und mit simuliertem Laser getestet, am echten GLM 100-25 C noch nicht bestätigt.
+**Stand Bluetooth:** nach der Bosch-Protokollbeschreibung gebaut, läuft laut Nutzer mit einem echten GLM 100-25 C (iPhone, Bluefy).
 
 - Tests: `node --test test/*.test.mjs` und `node test/browser.cjs`
 - Einzeldatei: `node build.mjs` erzeugt `dist/raummass.html`

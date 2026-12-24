@@ -89,7 +89,7 @@ function open(p) { P = p; A = p?.areas[0] || null; undo = []; view = { k: 1, x: 
 const homeTab = () => !A || A.room ? 'room' : A.stages.length || !A.photos.length ? 'stage' : 'photo';
 function firstActive() { active = A ? (RM.targets(A).find(t => get(A, t.path) == null && t.group !== 'place')?.path ?? null) : null; if (A && RM.next(A, '') !== active) active = RM.next(A, ''); }
 function fixActive() { if (!A || !RM.targets(A).some(t => t.path === active)) firstActive(); }
-function showTab(path) { const t = path.startsWith('stages') ? 'stage' : path.startsWith('objects') ? 'obj' : path.startsWith('photos') ? 'photo' : path.includes('openings') ? 'open' : 'room'; if (t !== tab) { tab = t; renderPanel(); } $('panel').querySelector('.f.on')?.scrollIntoView({ block: 'nearest' }); }
+function showTab(path) { const t = path.startsWith('stages') ? 'stage' : path.startsWith('objects') ? 'obj' : path.startsWith('photos') ? 'photo' : /openings|roofs/.test(path) ? 'open' : 'room'; if (t !== tab) { tab = t; renderPanel(); } $('panel').querySelector('.f.on')?.scrollIntoView({ block: 'nearest' }); }
 
 // ---------- Arbeitsansicht ----------
 function render() {
@@ -136,12 +136,22 @@ function pSlope(r, s, i) {
 const pArea = () => `<div class="card"><h2>Bereich</h2><div class="row"><button data-do="rename">Umbenennen</button><button data-do="copyarea">Kopieren</button><button class="del" data-do="delarea">Löschen</button></div></div>`;
 function pOpen() {
   const r = A.room, s = RM.solve(r), num = { door: 0, window: 0 };
-  return `<div class="row"><button class="main" data-add="door">Tür hinzufügen</button><button data-add="window">Fenster hinzufügen</button></div>
-  ${r.openings.length ? '' : '<p class="dim">Noch keine Türen oder Fenster.</p>'}
+  return `<div class="row"><button class="main" data-add="door">Tür hinzufügen</button><button data-add="window">Fenster hinzufügen</button>${r.walls.some(w => w.slope) ? '<button data-addroof="skylight">Dachfenster hinzufügen</button><button data-addroof="dormer">Gaube hinzufügen</button>' : ''}</div>
+  ${r.walls.some(w => w.slope) ? '' : '<p class="dim">Dachfenster und Gauben erscheinen hier, sobald der Raum eine Dachschräge hat (Reiter „Raum“).</p>'}
   ${r.openings.map((o, i) => { const q = `room.openings.${i}.`, g = RM.openGeo(r, s, o); return `<div class="card"><h2>${o.kind === 'door' ? 'Tür' : 'Fenster'} ${++num[o.kind]}</h2>
   <div class="opt"><span>In</span>${select(`data-owall="${i}" aria-label="Wand"`, o.wall, r.walls.map((_, k) => [k, 'Wand ' + (k + 1)]))}</div>
   ${field(q + 'w', 'Breite', g.w)}${field(q + 'h', 'Höhe', g.h)}${field(q + 'off', 'Abstand links', g.off, 'von innen auf die Wand gesehen')}${o.kind === 'window' ? field(q + 'sill', 'Brüstungshöhe', g.sill) : ''}
-  <button class="del" data-delo="${i}">Entfernen</button></div>`; }).join('')}`;
+  <button class="del" data-delo="${i}">Entfernen</button></div>`; }).join('')}${r.roofs.map((o, i) => pRoof(r, s, o, i)).join('')}`;
+}
+function pRoof(r, s, o, i) {
+  const q = `room.roofs.${i}.`, g = RM.roofGeo(r, s, o), dorm = o.kind === 'dormer';
+  return `<div class="card"><h2>${RM.roofName(r, i)}</h2><div class="opt"><span>In der Schräge an</span>${select(`data-rwall="${i}" aria-label="Schräge"`, o.wall, r.walls.flatMap((w, k) => w.slope ? [[k, 'Wand ' + (k + 1)]] : []))}</div>
+  ${g ? (dorm ? `<div class="opt"><span>Dachform</span>${select(`data-rform="${i}" aria-label="Dachform"`, o.roof, [['flat', 'Flach'], ['gable', 'Giebel']])}</div>
+  ${field(q + 'w', 'Breite', g.w, 'innen')}${field(q + 'h', 'Innenhöhe vorne', g.h, g.gable ? 'Boden bis Decke, an der Seite' : 'Boden bis Decke der Gaube')}${g.gable ? field(q + 'ridge', 'Firsthöhe', g.ridge, 'Boden bis höchste Stelle der Gaube') : ''}${field(q + 'off', 'Abstand links', g.off, 'von innen auf die Schräge gesehen')}${field(q + 'front', 'Abstand zur Wand', g.front, '0, wenn die Gaubenfront auf der Wand steht')}
+  ${field(q + 'winW', 'Fenster Breite', null, 'leer lassen, wenn kein Fenster')}${field(q + 'winH', 'Fenster Höhe', null)}${field(q + 'winSill', 'Fenster Brüstung', 0.9)}`
+  : `${field(q + 'w', 'Breite', g.w)}${field(q + 'h', 'Länge', g.h, 'entlang der Schräge')}${field(q + 'sill', 'Unterkante', g.sill, 'senkrecht vom Boden')}${field(q + 'off', 'Abstand links', g.off, 'von innen auf die Schräge gesehen')}`) : ''}
+  ${g?.ok ? '' : `<p class="bad">${!g ? 'Die Schräge ist ungültig. Bitte Kniestock und Raumhöhe prüfen.' : dorm ? 'So passt die Gaube nicht: Ihre Innenhöhe muss höher sein als die Schräge an der Front.' : 'So liegt das Fenster nicht in der Schräge. Bitte Unterkante und Länge prüfen.'}</p>`}
+  <button class="del" data-delr="${i}">Entfernen</button></div>`;
 }
 function pStage() {
   const sol = A.room && RM.solve(A.room), b = sol && RM.bbox(sol.pts);
@@ -200,7 +210,7 @@ function draw() {
   mm = pxmm / (k * view.k); P2 = RM.plan(A, { mm, active: active || '' });
   const cx = (b.x + b.X) / 2, cy = (b.y + b.Y) / 2, z = k * view.k;
   tf = { f: p => [W / 2 + view.x + (p[0] - cx) * z, (H + top - foot) / 2 + view.y + (p[1] - cy) * z], inv: (x, y) => [(x - W / 2 - view.x) / z + cx, (y - (H + top - foot) / 2 - view.y) / z + cy], z, P: P2 };
-  RM.drawCanvas(ctx, P2, tf.f, pxmm, dark ? { ...RM.LIGHT, bg: '#1d2025', BODEN: '#2a2e35', SCHRAEGE: '#343a52', WAND: '#d6d9dd', OEFFNUNG: '#1d2025', ink: '#f1f2f4', MASS: '#a2a9b3', guess: '#8b929c', BUEHNE: '#6b4615', BUEHNE_S: '#f0ab4c', TREPPE: '#523714', OBJEKT: '#43525f', active: '#ff4a68' } : RM.LIGHT);
+  RM.drawCanvas(ctx, P2, tf.f, pxmm, dark ? { ...RM.LIGHT, bg: '#1d2025', BODEN: '#2a2e35', SCHRAEGE: '#343a52', GAUBE: '#23272d', FENSTER: '#3f6785', WAND: '#d6d9dd', OEFFNUNG: '#1d2025', ink: '#f1f2f4', MASS: '#a2a9b3', guess: '#8b929c', BUEHNE: '#6b4615', BUEHNE_S: '#f0ab4c', TREPPE: '#523714', OBJEKT: '#43525f', active: '#ff4a68' } : RM.LIGHT);
 }
 const pics = new Map(); // geladene Bilder
 function picture(k) { if (!pics.has(k)) { const i = new Image(); pics.set(k, i); i.onload = draw; RM.img.get(k).then(d => { if (RM.isJpeg(d)) i.src = d; else toast('Dieses Bild fehlt auf diesem Gerät.'); }).catch(() => {}); } return pics.get(k); }
@@ -419,6 +429,8 @@ document.addEventListener('click', e => {
   if (d.act) { active = d.act; drawTarget(); renderPanel(); return draw(); }
   if (d.new) { $('dlg').close(); return d.new === 'free' ? freeDialog() : d.new === 'photo' ? addArea(null, [], 'Foto-Aufmaß') : d.new === 'stage' ? addArea(null, [RM.mkStage()], 'Bühne') : addArea(RM.SHAPES[d.new](), [], 'Raum'); }
   if (d.add) return act(() => { A.room.openings.push({ kind: d.add, wall: 0, off: null, w: null, h: null, sill: null }); active = `room.openings.${A.room.openings.length - 1}.w`; });
+  if (d.addroof) { act(() => { A.room.roofs.push(RM.mkRoof(d.addroof, A.room.walls.findIndex(w => w.slope))); active = `room.roofs.${A.room.roofs.length - 1}.w`; }); return showTab(active); }
+  if (d.delr) return act(() => { A.room.roofs.splice(+d.delr, 1); fixActive(); });
   if (d.delo) return act(() => { A.room.openings.splice(+d.delo, 1); fixActive(); });
   if (d.shape) { const i = +$('ew').value, go = () => act(() => { A.room = RM.editShape(A.room, i, d.shape); firstActive(); }); return d.shape === 'remove' ? confirmBox('Die Ecke wird entfernt. Wandmaße, Türen, Fenster und Dachschrägen dieses Raums müssen danach neu erfasst werden.', 'Ecke entfernen', go) : A.room.walls.length > 35 ? toast('Mehr Ecken sind nicht möglich.') : go(); }
   if (d.turn) return act(() => { const s = A.stages[+d.turn]; s.rot = (s.rot + 90) % 360; s.x = s.y = null; });
@@ -430,7 +442,7 @@ document.addEventListener('click', e => {
   const pp = (d.oturn || d.ocopy) && A.room && RM.solve(A.room).pts, b0 = pp ? RM.bbox(pp) : { x: 0, y: 0 }, cm = v => Math.round(v * 100) / 100;
   if (d.oturn) return act(() => { const o = A.objects[+d.oturn], c = RM.objGeo(A, o, pp).c; o.rot = (o.rot + 45) % 360; const g = RM.objGeo(A, o, pp).box; o.x = cm(c[0] - g[2] / 2 - b0.x); o.y = cm(c[1] - g[3] / 2 - b0.y); });
   if (d.ocopy) { act(() => { const o = A.objects[+d.ocopy], g = RM.objGeo(A, o, pp).box; A.objects.push({ ...o, id: RM.mkObject('box').id, x: cm(g[0] - b0.x + g[2] + 0.1), y: cm(g[1] - b0.y) }); active = `objects.${A.objects.length - 1}.w`; }); return showTab(active); }
-  if (d.dslope) return act(() => { delete A.room.walls[+d.dslope].slope; fixActive(); });
+  if (d.dslope) return act(() => { delete A.room.walls[+d.dslope].slope; A.room.roofs = A.room.roofs.filter(o => o.wall !== +d.dslope); fixActive(); });
   if (d.oname) return ask('Name des Objekts', A.objects[+d.oname].name, n => act(() => A.objects[+d.oname].name = n));
   if (d.odel) return act(() => { A.objects.splice(+d.odel, 1); active = null; });
   if (d.mdel) return act(() => { A.photos[photo].marks.splice(+d.mdel, 1); active = null; });
@@ -440,7 +452,7 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const t = e.target, d = t.dataset;
   if (d.in) {
-    const v = t.value.trim() ? RM.parseLen(t.value) : null, zero = /\.(off|x|y|sill|knee)$/.test(d.in);
+    const v = t.value.trim() ? RM.parseLen(t.value) : null, zero = /\.(off|x|y|sill|knee|front|winSill)$/.test(d.in);
     if (t.value.trim() && (v == null || (v === 0 && !zero))) { toast('Bitte eine Länge eingeben, zum Beispiel 4,25'); t.value = ''; const o = get(A, d.in); if (o != null) t.value = fmt(o, 3); return; }
     return act(() => { set(A, d.in, v); if (v != null && active === d.in) active = RM.next(A, d.in); });
   }
@@ -453,6 +465,8 @@ document.addEventListener('change', e => {
     return act(() => { RM.settle(A.room); if (t.value === 'free') { c.free = true; autoDiag(); } else { c.free = false; c.turn = +t.value; } });
   }
   if (d.owall) return act(() => { A.room.openings[+d.owall].wall = +t.value; });
+  if (d.rwall) return act(() => { A.room.roofs[+d.rwall].wall = +t.value; });
+  if (d.rform) return act(() => { A.room.roofs[+d.rform].roof = t.value; fixActive(); });
   if (d.pod) return act(() => { A.stages[+d.pod].podeste = t.checked; });
   if (d.sside) return act(() => { const [i, j] = d.sside.split('.'); Object.assign(A.stages[i].stairs[j], { side: t.value, off: null }); });
   if (d.steps) return act(() => { const [i, j] = d.steps.split('.'); A.stages[i].stairs[j].steps = t.value ? +t.value : null; });

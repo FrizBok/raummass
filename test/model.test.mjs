@@ -82,3 +82,21 @@ test('Dachschrägen überstehen Sichern, Umbau und Export', () => {
   for (const x of [RM.dxf(a), RM.pdf({ name: 'P' }, [a]), JSON.stringify(RM.faces(a))]) assert.ok(!/NaN|undefined|null/.test(x));
   assert.ok(RM.dxf(a).includes('SCHRAEGE')); RM.editShape(a.room, 0, 'niche'); assert.ok(a.room.walls[0].slope && a.room.walls[4].slope && !a.room.walls[2].slope);
 });
+
+test('Gauben: Volumen flach und mit Giebel, Dachfenster liegt in der Schräge', () => {
+  const r = attic(1, 1.5, 1, 1.5), s = RM.solve(r), base = RM.volume(RM.ceiling(r, s)), vol = () => { const c = RM.ceiling(r, s); near(c.reduce((t, q) => t + RM.area(q.poly), 0), 30); return RM.volume(c) - base; };
+  r.roofs.push({ ...RM.mkRoof('dormer', 0), w: 2, h: 2.2, off: 1 }); near(vol(), 2 * 1.2 * 1.2 / 2); // Dreieck 1,2 x 1,2
+  r.roofs[0].front = 0.5; near(vol(), 2 * 0.7 * 0.7 / 2);
+  Object.assign(r.roofs[0], { front: 0, h: 2, roof: 'gable', ridge: 2.4 }); let v = 0; const h = 0.01;
+  for (let t = h / 2; t < 2; t += h) for (let u = h / 2; u < 1.5; u += h) v += Math.max(0, 2 + 0.4 * (1 - Math.abs(t - 1)) - 1 - u) * h * h; near(vol(), v, 0.005);
+  r.roofs[0].h = 0.8; r.roofs[0].roof = 'flat'; assert.equal(RM.roofGeo(r, s, r.roofs[0]).ok, false); near(vol(), 0);
+  const g = RM.roofGeo(r, s, { ...RM.mkRoof('skylight', 2), w: 0.78, h: 1.18, sill: 1.2 }); near(g.v[0][2], 1.2); near(g.v[2][2], 1.2 + 1.18 / Math.SQRT2); near(Math.hypot(...g.v[1].map((x, i) => x - g.v[2][i])), 1.18);
+  assert.equal(RM.roofGeo(r, s, { ...RM.mkRoof('skylight', 2), sill: 0.5 }).ok, false);
+});
+test('Gauben und Dachfenster: Sichern, Umbau, Export', () => {
+  const a = RM.mkArea('Dach', attic(1, 1.5, 1, 1.5)); a.room.roofs.push({ ...RM.mkRoof('dormer', 2), front: 0.4, winW: 1, winH: 0.9, roof: 'gable' }, RM.mkRoof('skylight', 0), RM.mkRoof('dormer', 0));
+  assert.deepEqual(RM.clean(JSON.parse(JSON.stringify({ areas: [a] }))).areas[0].room, a.room);
+  const old = JSON.parse(JSON.stringify(a)); delete old.room.roofs; assert.deepEqual(RM.clean({ areas: [old] }).areas[0].room.roofs, []);
+  for (const x of [RM.dxf(a), RM.pdf({ name: 'P' }, [a]), JSON.stringify(RM.faces(a))]) assert.ok(!/NaN|undefined|null/.test(x));
+  RM.editShape(a.room, 1, 'niche'); assert.deepEqual(a.room.roofs.map(o => o.wall), [6, 0, 0]);
+});
