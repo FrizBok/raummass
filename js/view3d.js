@@ -6,10 +6,13 @@ function faces(area) {
   const F = [], r = area.room, sol = r && RM.solve(r), H = r?.height ?? STD.height;
   const up = (p, z) => [p[0], p[1], z];
   if (r) {
+    const cells = RM.ceiling(r, sol);
     F.push({ v: sol.pts.map(p => up(p, 0)), c: 'floor', o: 0 });
-    sol.pts.forEach((a, i) => { const b = sol.pts[(i + 1) % sol.pts.length]; F.push({ v: [up(a, 0), up(b, 0), up(b, H), up(a, H)], c: 'wall', o: 1, cull: true }); });
+    sol.pts.forEach((a, i) => { const b = sol.pts[(i + 1) % sol.pts.length]; const L = RM.dist(a, b) || 1, top = RM.wallTop(cells, a, b).reverse().map(([t, z]) => up([a[0] + (b[0] - a[0]) * t / L, a[1] + (b[1] - a[1]) * t / L], z)); F.push({ v: [up(a, 0), up(b, 0), ...(top.length ? top : [up(b, H), up(a, H)])], c: 'wall', o: 1, cull: true }); });
+    for (const c of cells) if (c.wall != null) F.push({ v: c.poly.map(p => up(p, c.z[0] * p[0] + c.z[1] * p[1] + c.z[2])), c: 'roof', o: 5, alpha: 0.35 });
     for (const o of r.openings) {
-      const g = RM.openGeo(r, sol, o), z = Math.min(g.sill, H), Z = Math.min(z + g.h, H);
+      const g = RM.openGeo(r, sol, o), top = RM.wallTop(cells, sol.pts[o.wall], sol.pts[(o.wall + 1) % sol.pts.length]), M = Math.min(H, RM.topAt(top, g.off), RM.topAt(top, g.off + g.w)), z = g.sill, Z = Math.min(z + g.h, M);
+      if (Z - z < 0.01) continue;
       F.push({ v: [up(g.p, z), up(g.q, z), up(g.q, Z), up(g.p, Z)], c: o.kind, o: 2, cull: true });
     }
   }
@@ -57,7 +60,7 @@ function draw3d(ctx, W, H, area, cam, C) {
   ctx.lineJoin = 'round';
   const path = p => { ctx.beginPath(); p.forEach((q, i) => ctx[i ? 'lineTo' : 'moveTo'](...q)); };
   for (const f of list) {
-    path(f.s); ctx.closePath(); ctx.fillStyle = C[f.c]; ctx.fill(); ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke();
+    path(f.s); ctx.closePath(); ctx.fillStyle = C[f.c]; ctx.globalAlpha = f.alpha ?? 1; ctx.fill(); ctx.globalAlpha = 1; ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke();
     for (const l of f.lines || []) { path(l.map(p => S(T(p)))); ctx.globalAlpha = 0.5; ctx.stroke(); ctx.globalAlpha = 1; }
   }
 }

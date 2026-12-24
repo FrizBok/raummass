@@ -65,7 +65,7 @@ class Parser {
   }
 }
 
-const VERSION = 4;
+const VERSION = 5;
 // Volle Kennungen und bekannte Kanäle: Bluefy (iPhone) unterstützt weder Kurzschreibweise noch das Auflisten aller Dienste verlässlich.
 const PROFILES = [
   ['02a6c0d0-0451-4000-b000-fb3210111989', ['02a6c0d1-0451-4000-b000-fb3210111989']],

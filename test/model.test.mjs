@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { writeFileSync } from 'node:fs';
-import '../js/glm.js'; import '../js/geom.js'; import '../js/model.js'; import '../js/plan.js'; import '../js/view3d.js';
+import '../js/glm.js'; import '../js/geom.js'; import '../js/model.js'; import '../js/roof.js'; import '../js/plan.js'; import '../js/view3d.js';
 const { RM } = globalThis;
 const near = (a, b, e = 0.001) => assert.ok(Math.abs(a - b) <= e, `${a} != ${b}`);
 const demo = () => {
@@ -58,4 +58,27 @@ test('Objekte, Fotos, Notiz und Messwerte überleben Sichern und Laden, Müll ni
   const g = RM.objGeo(a, a.objects[0], RM.solve(a.room).pts); near(g.box[2], (1.8 + 0.8) / Math.SQRT2); near(g.box[0], 1);
   assert.ok(RM.dxf(a).includes('OBJEKT'));
   const p = RM.pdf({ name: 'P' }, [a]); assert.ok(!/NaN|undefined/.test(p)); assert.ok(p.includes('(Notiz)'));
+});
+
+const attic = (k0, r0, k2, r2) => { const r = RM.SHAPES.roof(); r.walls[0].len = 6; r.walls[1].len = 5; r.height = 2.5; r.walls[0].slope = { knee: k0, run: r0 }; r.walls[2].slope = { knee: k2, run: r2 }; return r; };
+test('Dachschrägen: Volumen, Wohnfläche, Satteldach', () => {
+  const r = attic(1, 1.5, 1, 1.5), s = RM.solve(r), c = RM.ceiling(r, s);
+  near(RM.volume(c), 6 * (5 * 2.5 - 2 * 1.5 * 1.5 / 2)); near(RM.living(c), 6 * (5 - 2 * 1 + 2 * 1 / 2));
+  const g = attic(0.5, 2.5, 0.5, 2.5), G = RM.ceiling(g, RM.solve(g)); near(RM.volume(G), 6 * 5 * 1.5); assert.ok(G.every(x => x.wall != null));
+  const top = RM.wallTop(G, RM.solve(g).pts[1], RM.solve(g).pts[2]); near(top[0][1], 0.5); near(RM.topAt(top, 2.5), 2.5);
+  const p = attic(3, 1, 2.5, 1); near(RM.volume(RM.ceiling(p, RM.solve(p))), 75); // Kniestock zu hoch: keine Schräge
+});
+test('Dachschräge im L-Raum bleibt in ihrem Raumteil, Volumen stimmt mit Abtastung', () => {
+  const r = RM.SHAPES.l(); [6, 2.5, 3, 2].forEach((l, i) => r.walls[i].len = l); r.height = 2.6;
+  for (const i of [0, 2, 5]) r.walls[i].slope = { knee: 0.9, run: 1.7 };
+  const s = RM.solve(r), c = RM.ceiling(r, s), z = (x, y) => Math.min(2.6, 0.9 + y, x >= 3 ? 0.9 + (2.5 - y) : 9, 0.9 + x); let v = 0; const h = 0.02;
+  for (let x = h / 2; x < 6; x += h) for (let y = h / 2; y < 4.5; y += h) if (y < 2.5 || x < 3) v += z(x, y) * h * h;
+  near(RM.volume(c), v, 0.03); near(c.reduce((t, q) => t + RM.area(q.poly), 0), 21);
+});
+test('Dachschrägen überstehen Sichern, Umbau und Export', () => {
+  const a = RM.mkArea('Dach', attic(1, 1.5, null, null)), b = RM.clean(JSON.parse(JSON.stringify({ areas: [a] }))).areas[0]; assert.deepEqual(b.room, a.room);
+  assert.equal(RM.next(a, 'room.height'), 'room.walls.2.slope.knee');
+  a.room.openings.push({ kind: 'window', wall: 0, off: null, w: null, h: null, sill: null }, { kind: 'door', wall: 1, off: 0, w: null, h: null, sill: null });
+  for (const x of [RM.dxf(a), RM.pdf({ name: 'P' }, [a]), JSON.stringify(RM.faces(a))]) assert.ok(!/NaN|undefined|null/.test(x));
+  assert.ok(RM.dxf(a).includes('SCHRAEGE')); RM.editShape(a.room, 0, 'niche'); assert.ok(a.room.walls[0].slope && a.room.walls[4].slope && !a.room.walls[2].slope);
 });

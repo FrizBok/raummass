@@ -13,6 +13,7 @@ const mkRoom = (defs, turns) => ({
 });
 const SHAPES = {
   rect: () => mkRoom([5, 4, 5, 4], [90, 90, 90, 90]),
+  roof: () => { const r = mkRoom([5, 4, 5, 4], [90, 90, 90, 90]); for (const i of [0, 2]) r.walls[i].slope = { knee: null, run: null }; return r; },
   l: () => mkRoom([6, 2.5, 3, 2, 3, 4.5], [90, 90, 90, -90, 90, 90]),
 };
 // Freie Form aus gezeichneten Punkten
@@ -42,7 +43,7 @@ function cleanRoom(r) {
   const idx = v => Number.isInteger(v) && v >= 0 && v < n;
   return {
     height: pos(r.height),
-    walls: r.walls.map(w => ({ len: pos(w?.len), def: pos(w?.def) ?? 3 })),
+    walls: r.walls.map(w => ({ len: pos(w?.len), def: pos(w?.def) ?? 3, ...(w?.slope && typeof w.slope === 'object' ? { slope: { knee: num(w.slope.knee), run: pos(w.slope.run) } } : {}) })),
     corners: r.corners.map(c => ({ turn: num(c?.turn, -180, 180) ?? 90, free: !!c?.free })),
     diags: arr(r.diags).filter(d => idx(d?.a) && idx(d?.b) && d.a !== d.b).map(d => ({ a: d.a, b: d.b, len: pos(d.len) })),
     openings: arr(r.openings).filter(o => idx(o?.wall)).map(o => ({ kind: o.kind === 'window' ? 'window' : 'door', wall: o.wall, off: num(o.off), w: pos(o.w), h: pos(o.h), sill: num(o.sill) })),
@@ -75,6 +76,7 @@ function targets(a) {
     r.walls.forEach((w, i) => t.push({ path: `room.walls.${i}.len`, label: `Wand ${i + 1}`, group: 'wall' }));
     r.diags.forEach((d, i) => t.push({ path: `room.diags.${i}.len`, label: `Diagonale ${letter(d.a)}–${letter(d.b)}`, group: 'diag' }));
     t.push({ path: 'room.height', label: 'Raumhöhe', group: 'room' });
+    r.walls.forEach((w, i) => { if (w.slope) t.push({ path: `room.walls.${i}.slope.knee`, label: `Schräge Wand ${i + 1} Kniestock`, group: 'room' }, { path: `room.walls.${i}.slope.run`, label: `Schräge Wand ${i + 1} Tiefe`, group: 'room' }); });
     r.openings.forEach((o, i) => {
       const n = (o.kind === 'door' ? 'Tür ' : 'Fenster ') + (r.openings.slice(0, i + 1).filter(x => x.kind === o.kind).length);
       t.push({ path: `room.openings.${i}.w`, label: n + ' Breite', group: 'open' }, { path: `room.openings.${i}.h`, label: n + ' Höhe', group: 'open' }, { path: `room.openings.${i}.off`, label: n + ' Abstand links', group: 'open' });
@@ -111,14 +113,14 @@ const fmt = (v, d = 2) => v.toLocaleString('de-DE', { minimumFractionDigits: d, 
 // Wand teilen / Nische einfügen / Ecke entfernen. Bereits gemessene Nachbarn bleiben.
 function editShape(room, i, op) {
   RM.settle(room);
-  const n = room.walls.length, w = room.walls[i], len = w.len ?? w.def, W = l => ({ len: null, def: l }), C = t => ({ turn: t, free: false });
+  const n = room.walls.length, w = room.walls[i], len = w.len ?? w.def, sl = w.slope ? { slope: { ...w.slope } } : {}, W = l => ({ len: null, def: l }), S = l => ({ ...W(l), ...structuredClone(sl) }), C = t => ({ turn: t, free: false });
   let add = 0;
   if (op === 'niche' || op === 'bump') {
     const s = op === 'niche' ? 1 : -1; // Nische nach außen, Vorsprung nach innen
-    room.walls.splice(i, 1, W(len / 3), W(0.6), W(len / 3), W(0.6), W(len / 3));
+    room.walls.splice(i, 1, S(len / 3), W(0.6), W(len / 3), W(0.6), S(len / 3));
     room.corners.splice(i + 1, 0, C(-90 * s), C(90 * s), C(90 * s), C(-90 * s)); add = 4;
   } else if (op === 'split') {
-    room.walls.splice(i, 1, W(len / 2), W(len / 2)); room.corners.splice(i + 1, 0, { turn: 0, free: true }); add = 1;
+    room.walls.splice(i, 1, S(len / 2), S(len / 2)); room.corners.splice(i + 1, 0, { turn: 0, free: true }); add = 1;
   } else if (op === 'remove' && n > 3) { // Ecke am Anfang der Wand i entfernen
     const p = RM.solve(room).pts; p.splice(i, 1); const f = fromPoints(p);
     f.height = room.height; f.openings = [];

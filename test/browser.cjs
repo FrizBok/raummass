@@ -66,6 +66,10 @@ const root = path.join(__dirname, '..'), out = process.argv[2];
   for (const [x, y] of [[2, 2], [12, 2], [12, 8], [8, 12], [2, 12]]) await page.mouse.click(g.x + x * u, g.y + y * u);
   await snap('8-frei'); await click('[data-do=freeok]'); assert.equal((await store()).areas[1].room.walls.length, 5); await snap('9-frei');
   await click('#areas [data-do=add]'); await click('[data-new=stage]'); await snap('10-nurbuehne');
+  await click('#areas [data-do=add]'); await click('[data-new=roof]'); await page.evaluate(() => { shot(6); shot(5); shot(2.5); shot(1); shot(1.5); shot(0.8); shot(1.7); });
+  { const r = (await store()).areas.at(-1).room; assert.deepEqual([r.height, r.walls[0].slope, r.walls[2].slope], [2.5, { knee: 1, run: 1.5 }, { knee: 0.8, run: 1.7 }]); }
+  await page.waitForTimeout(2800); await snap('13-dach'); await click('#mode'); await snap('14-dach3d'); await click('#mode'); await click('[data-tab=out]'); await snap('15-dachwerte'); await click('[data-tab=room]');
+  await click('[data-dslope="2"]'); await click('[data-do=slope]'); assert.ok((await store()).areas.at(-1).room.walls[1].slope);
   assert.equal(await page.evaluate(() => document.querySelectorAll('#title b').length), 0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'keine Querbreite');
   // Neu laden: alles noch da. Großer Schirm.

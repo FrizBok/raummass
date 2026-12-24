@@ -117,7 +117,9 @@ function pRoom() {
   const r = A.room, s = RM.solve(r), free = r.corners.some(c => c.free), n = r.walls.length;
   return `<h2>Wände</h2><p class="dim">Von innen im Uhrzeigersinn. ${s.missing ? `Es ${s.missing === 1 ? 'fehlt noch 1 Maß' : `fehlen noch ${s.missing} Maße`}.` : 'Die Form ist vollständig. Weitere Wände dienen zur Kontrolle.'}</p>
   ${r.walls.map((w, i) => field(`room.walls.${i}.len`, `Wand ${i + 1}`, s.lens[i])).join('')}
-  ${field('room.height', 'Raumhöhe', null)}
+  ${field('room.height', 'Raumhöhe', null, r.walls.some(w => w.slope) ? 'an der höchsten Stelle' : '')}
+  ${r.walls.map((w, i) => w.slope ? pSlope(r, s, i) : '').join('')}
+  ${r.walls.every(w => w.slope) ? '' : `<div class="card"><h2>Dachschräge</h2><p class="dim">An welcher Wand ist die Decke niedriger?</p><div class="row">${select('id="sw" aria-label="Wand mit Dachschräge"', '', r.walls.flatMap((w, i) => w.slope ? [] : [[i, 'Wand ' + (i + 1)]]))}<button data-do="slope">Dachschräge hinzufügen</button></div></div>`}
   <label class="opt">Raum ist schief (Ecken nicht 90°)<input type="checkbox" data-skew ${free ? 'checked' : ''}></label>
   ${free ? `<p class="dim">Schiefe Ecken werden über Diagonalen bestimmt. Miss von Ecke zu Ecke, die Buchstaben stehen im Plan.</p>${r.diags.map((d, i) => field(`room.diags.${i}.len`, `Diagonale ${RM.letter(d.a)}–${RM.letter(d.b)}`, RM.dist(s.pts[d.a], s.pts[d.b]))).join('')}
   <div class="row"><button data-do="diag">Diagonale hinzufügen</button>${r.diags.length ? '<button class="del" data-do="undiag">Letzte entfernen</button>' : ''}</div>` : ''}
@@ -125,6 +127,11 @@ function pRoom() {
   <div class="row"><button data-shape="niche">Nische</button><button data-shape="bump">Vorsprung</button><button data-shape="split">Wand teilen</button><button data-shape="remove" ${n < 4 ? 'disabled' : ''}>Ecke am Wandanfang entfernen</button></div>
   <h2>Ecken</h2>${r.corners.map((c, i) => `<div class="opt"><span>Ecke ${RM.letter(i)} <span class="dim">(Wand ${i || n} / ${i + 1})</span></span>${select(`data-corner="${i}" aria-label="Ecke ${RM.letter(i)}"`, c.free ? 'free' : c.turn === 90 ? '90' : c.turn === -90 ? '-90' : 'fix', [['90', '90°'], ['-90', '270° (ragt in den Raum)'], ['free', 'Schief'], ['fix', c.free || Math.abs(c.turn) === 90 ? 'Fester Winkel …' : `Fest: ${fmt(180 - c.turn, 1)}°`]])}</div>`).join('')}</div>
   ${pArea()}`;
+}
+function pSlope(r, s, i) {
+  const q = `room.walls.${i}.slope.`, H = r.height ?? RM.STD.height, k = r.walls[i].slope.knee ?? Math.min(RM.STD.knee, H * 0.4), run = r.walls[i].slope.run ?? RM.STD.run;
+  return `<div class="card"><h2>Dachschräge an Wand ${i + 1}</h2>${field(q + 'knee', 'Kniestock', k, 'Wandhöhe bis zur Schräge')}${field(q + 'run', 'Tiefe', run, 'waagerecht von der Wand bis zur geraden Decke oder zum First')}
+  <p class="dim">${k >= H ? 'Der Kniestock muss niedriger als die Raumhöhe sein.' : `Neigung ${r.height == null || r.walls[i].slope.knee == null || r.walls[i].slope.run == null ? 'ca. ' : ''}${Math.round(Math.atan((H - k) / run) * 180 / Math.PI)}°`}</p><button class="del" data-dslope="${i}">Schräge entfernen</button></div>`;
 }
 const pArea = () => `<div class="card"><h2>Bereich</h2><div class="row"><button data-do="rename">Umbenennen</button><button data-do="copyarea">Kopieren</button><button class="del" data-do="delarea">Löschen</button></div></div>`;
 function pOpen() {
@@ -138,7 +145,7 @@ function pOpen() {
 }
 function pStage() {
   const sol = A.room && RM.solve(A.room), b = sol && RM.bbox(sol.pts);
-  return `${A.stages.map((s, i) => { const q = `stages.${i}.`, g = RM.stageGeo(A, s, sol?.pts), k = RM.podeste(g.w, g.d), cl = A.room?.height != null ? Math.max(0, A.room.height - g.h) : null;
+  return `${A.stages.map((s, i) => { const q = `stages.${i}.`, g = RM.stageGeo(A, s, sol?.pts), k = RM.podeste(g.w, g.d), cl = A.room?.height != null && !A.room.walls.some(w => w.slope) ? Math.max(0, A.room.height - g.h) : null;
   return `<div class="${i ? 'card' : ''}"><h2>${esc(s.name)}</h2>${field(q + 'w', 'Breite', g.w)}${field(q + 'd', 'Tiefe', g.d)}${field(q + 'h', 'Höhe', g.h)}${field(q + 'clear', 'Lichte Höhe', cl, 'Bühnenboden bis Decke')}
   ${b ? `<p class="dim">Position: im Plan verschieben oder messen.</p>${field(q + 'x', 'Abstand links', g.box[0] - b.x)}${field(q + 'y', 'Abstand oben', g.box[1] - b.y, 'von Wand 1')}<div class="row"><button data-turn="${i}">Um 90° drehen</button><button data-center="${i}">Mittig</button></div>` : ''}
   <label class="opt">In Podeste 2 × 1 m aufteilen<input type="checkbox" data-pod="${i}" ${s.podeste ? 'checked' : ''}></label>
@@ -185,15 +192,15 @@ function draw() {
     if (s.dev > 0.01) { w.hidden = false; w.textContent = `Die Maße passen nicht ganz zusammen (bis ${fmt(s.dev * 100, 1)} cm). ${A.room.corners.some(c => c.free) ? 'Bitte Wände und Diagonalen prüfen.' : 'Nachmessen oder „Raum ist schief“ einschalten.'}`; }
   }
   if (three) return RM.draw3d(ctx, W, H, A, cam, dark
-    ? { floor: '#2b2f36', wall: '#4a505a', door: '#8a6a4a', window: '#5f8fb5', object: '#7f93a6', objectside: '#5b6c7c', stage: '#c98a35', stageside: '#8f5d1c', stair: '#d9a65e', stairside: '#a5722c', line: '#0f1114' }
-    : { floor: '#ecebe6', wall: '#d3d6da', door: '#a98560', window: '#a9d0ea', object: '#dbe5ee', objectside: '#aebdcb', stage: '#ffd08a', stageside: '#d9962f', stair: '#ffe2b5', stairside: '#e0ac5a', line: '#50565f' });
+    ? { floor: '#2b2f36', wall: '#4a505a', roof: '#8f9bd0', door: '#8a6a4a', window: '#5f8fb5', object: '#7f93a6', objectside: '#5b6c7c', stage: '#c98a35', stageside: '#8f5d1c', stair: '#d9a65e', stairside: '#a5722c', line: '#0f1114' }
+    : { floor: '#ecebe6', wall: '#d3d6da', roof: '#8f9bd0', door: '#a98560', window: '#a9d0ea', object: '#dbe5ee', objectside: '#aebdcb', stage: '#ffd08a', stageside: '#d9962f', stair: '#ffe2b5', stairside: '#e0ac5a', line: '#50565f' });
   const pxmm = Math.max(3.6, Math.min(5, W / 110)), top = 14, foot = 62; // unten Platz für die Knöpfe
   let mm = 0.05, P2, b, k; // Schriftgröße hängt vom Maßstab ab, daher zweimal rechnen
   for (let i = 0; i < 3; i++) { P2 = RM.plan(A, { mm, active: active || '' }); b = RM.bounds(P2); k = Math.min((W - 24) / (b.X - b.x), (H - top - foot) / (b.Y - b.y)); mm = pxmm / k; }
   mm = pxmm / (k * view.k); P2 = RM.plan(A, { mm, active: active || '' });
   const cx = (b.x + b.X) / 2, cy = (b.y + b.Y) / 2, z = k * view.k;
   tf = { f: p => [W / 2 + view.x + (p[0] - cx) * z, (H + top - foot) / 2 + view.y + (p[1] - cy) * z], inv: (x, y) => [(x - W / 2 - view.x) / z + cx, (y - (H + top - foot) / 2 - view.y) / z + cy], z, P: P2 };
-  RM.drawCanvas(ctx, P2, tf.f, pxmm, dark ? { ...RM.LIGHT, bg: '#1d2025', BODEN: '#2a2e35', WAND: '#d6d9dd', OEFFNUNG: '#1d2025', ink: '#f1f2f4', MASS: '#a2a9b3', guess: '#8b929c', BUEHNE: '#6b4615', BUEHNE_S: '#f0ab4c', TREPPE: '#523714', OBJEKT: '#43525f', active: '#ff4a68' } : RM.LIGHT);
+  RM.drawCanvas(ctx, P2, tf.f, pxmm, dark ? { ...RM.LIGHT, bg: '#1d2025', BODEN: '#2a2e35', SCHRAEGE: '#343a52', WAND: '#d6d9dd', OEFFNUNG: '#1d2025', ink: '#f1f2f4', MASS: '#a2a9b3', guess: '#8b929c', BUEHNE: '#6b4615', BUEHNE_S: '#f0ab4c', TREPPE: '#523714', OBJEKT: '#43525f', active: '#ff4a68' } : RM.LIGHT);
 }
 const pics = new Map(); // geladene Bilder
 function picture(k) { if (!pics.has(k)) { const i = new Image(); pics.set(k, i); i.onload = draw; RM.img.get(k).then(d => { if (RM.isJpeg(d)) i.src = d; else toast('Dieses Bild fehlt auf diesem Gerät.'); }).catch(() => {}); } return pics.get(k); }
@@ -323,6 +330,7 @@ function addDialog() {
   dialog(`<h2>Was möchtest du aufmessen?</h2><div class="shapes">
   <button data-new="rect"><svg viewBox="0 0 64 48"><path d="M6 6h52v36H6z"/></svg>Raum, rechteckig</button>
   <button data-new="l"><svg viewBox="0 0 64 48"><path d="M6 6h52v18H34v18H6z"/></svg>Raum, L-Form</button>
+  <button data-new="roof"><svg viewBox="0 0 64 48"><path d="M6 42V28L24 8h16l18 20v14z"/></svg>Raum mit Dachschrägen</button>
   <button data-new="free"><svg viewBox="0 0 64 48"><path d="M6 14 26 6h32v22L44 42H6z"/></svg>Raum, freie Form</button>
   <button data-new="stage"><svg viewBox="0 0 64 48"><path d="M8 12h48v20H8zM26 32h12v8H26z"/></svg>Nur Bühne</button>
   <button data-new="photo"><svg viewBox="0 0 64 48"><path d="M6 12h14l4-6h16l4 6h14v30H6z"/><circle cx="32" cy="26" r="9"/></svg>Foto-Aufmaß</button></div><button data-do="close">Abbrechen</button>`);
@@ -394,6 +402,7 @@ const DO = {
     dialog(`<h2>Diagonale zur Kontrolle</h2><div class="row">${select('id="da" aria-label="Von"', 0, L)}${select('id="db" aria-label="Bis"', Math.min(2, n - 1), L)}</div><div class="row"><button class="main" data-do="ok">Hinzufügen</button><button data-do="close">Abbrechen</button></div>`, () => { const a = +$('da').value, b = +$('db').value; if (a === b) return; $('dlg').close(); act(() => { A.room.diags.push({ a, b, len: null }); active = `room.diags.${A.room.diags.length - 1}.len`; }); });
   },
   undiag: () => act(() => { A.room.diags.pop(); fixActive(); }),
+  slope: () => { const i = +$('sw').value; act(() => { A.room.walls[i].slope = { knee: null, run: null }; active = A.room.height == null ? 'room.height' : `room.walls.${i}.slope.knee`; }); showTab(active); },
   object: () => { const k = $('okind').value; act(() => { A.objects.push(RM.mkObject(k)); active = `objects.${A.objects.length - 1}.w`; }); showTab(active); },
   photo: addPhoto, logo: pickLogo, nologo: () => { logo = null; try { localStorage.removeItem(KEY + '.logo'); } catch {} render(); },
   photoname: () => ask('Name des Fotos', A.photos[photo].name, n => act(() => A.photos[photo].name = n)),
@@ -411,7 +420,7 @@ document.addEventListener('click', e => {
   if (d.new) { $('dlg').close(); return d.new === 'free' ? freeDialog() : d.new === 'photo' ? addArea(null, [], 'Foto-Aufmaß') : d.new === 'stage' ? addArea(null, [RM.mkStage()], 'Bühne') : addArea(RM.SHAPES[d.new](), [], 'Raum'); }
   if (d.add) return act(() => { A.room.openings.push({ kind: d.add, wall: 0, off: null, w: null, h: null, sill: null }); active = `room.openings.${A.room.openings.length - 1}.w`; });
   if (d.delo) return act(() => { A.room.openings.splice(+d.delo, 1); fixActive(); });
-  if (d.shape) { const i = +$('ew').value, go = () => act(() => { A.room = RM.editShape(A.room, i, d.shape); firstActive(); }); return d.shape === 'remove' ? confirmBox('Die Ecke wird entfernt. Wandmaße, Türen und Fenster dieses Raums müssen danach neu erfasst werden.', 'Ecke entfernen', go) : A.room.walls.length > 35 ? toast('Mehr Ecken sind nicht möglich.') : go(); }
+  if (d.shape) { const i = +$('ew').value, go = () => act(() => { A.room = RM.editShape(A.room, i, d.shape); firstActive(); }); return d.shape === 'remove' ? confirmBox('Die Ecke wird entfernt. Wandmaße, Türen, Fenster und Dachschrägen dieses Raums müssen danach neu erfasst werden.', 'Ecke entfernen', go) : A.room.walls.length > 35 ? toast('Mehr Ecken sind nicht möglich.') : go(); }
   if (d.turn) return act(() => { const s = A.stages[+d.turn]; s.rot = (s.rot + 90) % 360; s.x = s.y = null; });
   if (d.center) return act(() => { const s = A.stages[+d.center], b = RM.bbox(RM.solve(A.room).pts), g = RM.stageGeo(A, s, RM.solve(A.room).pts); s.x = Math.max(0, Math.round((b.X - b.x - g.box[2]) * 50) / 100); });
   if (d.stair) return act(() => { const s = A.stages[+d.stair]; s.stairs.push({ side: ['front', 'left', 'right', 'back'][s.stairs.length % 4], off: null, w: null, steps: null }); });
@@ -421,6 +430,7 @@ document.addEventListener('click', e => {
   const pp = (d.oturn || d.ocopy) && A.room && RM.solve(A.room).pts, b0 = pp ? RM.bbox(pp) : { x: 0, y: 0 }, cm = v => Math.round(v * 100) / 100;
   if (d.oturn) return act(() => { const o = A.objects[+d.oturn], c = RM.objGeo(A, o, pp).c; o.rot = (o.rot + 45) % 360; const g = RM.objGeo(A, o, pp).box; o.x = cm(c[0] - g[2] / 2 - b0.x); o.y = cm(c[1] - g[3] / 2 - b0.y); });
   if (d.ocopy) { act(() => { const o = A.objects[+d.ocopy], g = RM.objGeo(A, o, pp).box; A.objects.push({ ...o, id: RM.mkObject('box').id, x: cm(g[0] - b0.x + g[2] + 0.1), y: cm(g[1] - b0.y) }); active = `objects.${A.objects.length - 1}.w`; }); return showTab(active); }
+  if (d.dslope) return act(() => { delete A.room.walls[+d.dslope].slope; fixActive(); });
   if (d.oname) return ask('Name des Objekts', A.objects[+d.oname].name, n => act(() => A.objects[+d.oname].name = n));
   if (d.odel) return act(() => { A.objects.splice(+d.odel, 1); active = null; });
   if (d.mdel) return act(() => { A.photos[photo].marks.splice(+d.mdel, 1); active = null; });
@@ -430,7 +440,7 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const t = e.target, d = t.dataset;
   if (d.in) {
-    const v = t.value.trim() ? RM.parseLen(t.value) : null, zero = /\.(off|x|y|sill)$/.test(d.in);
+    const v = t.value.trim() ? RM.parseLen(t.value) : null, zero = /\.(off|x|y|sill|knee)$/.test(d.in);
     if (t.value.trim() && (v == null || (v === 0 && !zero))) { toast('Bitte eine Länge eingeben, zum Beispiel 4,25'); t.value = ''; const o = get(A, d.in); if (o != null) t.value = fmt(o, 3); return; }
     return act(() => { set(A, d.in, v); if (v != null && active === d.in) active = RM.next(A, d.in); });
   }

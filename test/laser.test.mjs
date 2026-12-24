@@ -30,5 +30,5 @@ test('nur volle Kennungen in der Geräteauswahl', async () => { const t = setup(
 test('Versionsnummer überall gleich, damit kein Browser alte Dateien mischt', () => {
   const r = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), v = String(RM.VERSION), h = r('index.html');
   assert.equal(r('sw.js').match(/raummass-(\d+)/)[1], v);
-  const q = [...h.matchAll(/(?:src|href)="(?:js\/\w+\.js|style\.css)(?:\?v=(\d+))?"/g)]; assert.equal(q.length, 8); for (const m of q) assert.equal(m[1], v);
+  const q = [...h.matchAll(/(?:src|href)="(?:js\/\w+\.js|style\.css)(?:\?v=(\d+))?"/g)]; assert.equal(q.length, 9); for (const m of q) assert.equal(m[1], v);
 });

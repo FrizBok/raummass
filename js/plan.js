@@ -63,6 +63,14 @@ function plan(area, { mm = 0.05, active = '' } = {}) {
   if (r) {
     const n = sol.pts.length, out = outer(sol.pts, THICK);
     poly('BODEN', sol.pts, { fill: true });
+    const roof = RM.ceiling(r, sol).filter(c => c.wall != null);
+    for (const c of roof) poly('SCHRAEGE', c.poly, { fill: true, dash: true, thin: true, active: active.startsWith(`room.walls.${c.wall}.slope`) });
+    for (const c of roof) {
+      for (const [a, b] of RM.contour(c, 2)) { line('SCHRAEGE', a, b, { thin: true }); text('SCHRAEGE', add(a, sub(b, a), 0.12), '2 m', { size: 2.2, box: true }); }
+      const a = sol.pts[c.wall], b = sol.pts[(c.wall + 1) % n], d = unit(sub(b, a)), s = r.walls[c.wall].slope, q = c.poly.map(p => (p[0] - a[0]) * -d[1] + (p[1] - a[1]) * d[0]);
+      let rot = Math.atan2(d[1], d[0]); if (rot > Math.PI / 2 - 0.01 || rot < -Math.PI / 2 - 0.01) rot += Math.PI;
+      if (Math.max(...q) - Math.min(...q) > 5 * mm) { const w = c.poly.map(p => (p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]), u = Math.min(...w) + (Math.max(...w) - Math.min(...w)) * 0.7, v = Math.min(...q) + 2.6 * mm; text('SCHRAEGE', add(add(a, d, u), [-d[1], d[0]], v), `Schräge ${s.knee == null || s.run == null || r.height == null ? 'ca. ' : ''}${Math.round(c.angle)}°`, { size: 2.3, rot, box: true }); }
+    }
     sol.pts.forEach((p, i) => {
       const j = (i + 1) % n;
       poly('WAND', [p, sol.pts[j], out[j], out[i]], { fill: true, wall: i, active: active === `room.walls.${i}.len` });
@@ -124,12 +132,14 @@ function facts(area) {
   if (r) {
     const s = RM.solve(r), c = s.missing ? 'ca. ' : '', A = RM.area(s.pts);
     f.push(['Fläche', c + fmt(A) + ' m²'], ['Umfang', c + fmt(RM.perimeter(s.pts)) + ' m']);
-    if (r.height != null) f.push(['Raumhöhe', fmt(r.height) + ' m'], ['Volumen', c + fmt(A * r.height) + ' m³']);
+    const sl = r.walls.map(w => w.slope).filter(Boolean), cells = RM.ceiling(r, s), g = c || (sl.some(x => x.knee == null || x.run == null) ? 'ca. ' : '');
+    if (r.height != null) f.push([sl.length ? 'Raumhöhe (höchste Stelle)' : 'Raumhöhe', fmt(r.height) + ' m'], ['Volumen', g + fmt(RM.volume(cells)) + ' m³']);
+    if (r.height != null && sl.length) f.push(['Wohnfläche mit Schrägen', g + fmt(RM.living(cells)) + ' m²']);
   }
   for (const s of area.stages) {
     const g = stageGeo(area, s, null), c = s.w == null || s.d == null ? 'ca. ' : '';
     f.push([s.name, `${c}${fmt(g.w * g.d)} m²`]);
-    const cl = s.clear ?? (r?.height != null && s.h != null ? r.height - s.h : null);
+    const cl = s.clear ?? (r?.height != null && s.h != null && !r.walls.some(w => w.slope) ? r.height - s.h : null);
     if (cl != null) f.push([s.name + ' lichte Höhe', fmt(cl) + ' m' + (s.clear == null ? ' (berechnet)' : '')]);
     if (s.podeste) { const q = RM.podeste(g.w, g.d), rest = [q.restW > 0.005 && fmt(q.restW) + ' m Breite', q.restD > 0.005 && fmt(q.restD) + ' m Tiefe'].filter(Boolean); f.push([s.name + ' Podeste', `${c}${q.count} × (2 × 1 m)` + (rest.length ? ', Rest ' + rest.join(' und ') : '')]); }
   }
@@ -140,7 +150,7 @@ function bounds(P) {
   return pts.length ? RM.bbox(pts) : { x: 0, y: 0, X: 1, Y: 1 };
 }
 
-const LIGHT = { bg: '#ffffff', BODEN: '#f4f4f1', WAND: '#23262b', OEFFNUNG: '#ffffff', ink: '#23262b', MASS: '#5b626c', BUEHNE: '#ffd9a0', BUEHNE_S: '#a85b00', TREPPE: '#fff0d6', OBJEKT: '#dbe5ee', guess: '#7d8590', active: '#e0062e' };
+const LIGHT = { bg: '#ffffff', BODEN: '#f4f4f1', SCHRAEGE: '#e3e6f2', WAND: '#23262b', OEFFNUNG: '#ffffff', ink: '#23262b', MASS: '#5b626c', BUEHNE: '#ffd9a0', BUEHNE_S: '#a85b00', TREPPE: '#fff0d6', OBJEKT: '#dbe5ee', guess: '#7d8590', active: '#e0062e' };
 // f: Welt -> Pixel, pxmm: Pixel je Papier-mm
 function drawCanvas(ctx, P, f, pxmm, C = LIGHT) {
   ctx.lineJoin = 'round';
@@ -148,7 +158,7 @@ function drawCanvas(ctx, P, f, pxmm, C = LIGHT) {
   for (const e of P.filter(e => e.k !== 'text')) {
     ctx.setLineDash(e.dash ? [2 * pxmm, 1.4 * pxmm] : e.guess ? [pxmm, pxmm] : []);
     ctx.lineWidth = (e.active ? 0.6 : e.thin || e.layer === 'MASS' ? 0.2 : 0.35) * pxmm;
-    ctx.strokeStyle = e.active ? C.active : e.layer === 'MASS' ? (e.guess ? C.guess : C.MASS) : ['BUEHNE', 'PODEST', 'TREPPE'].includes(e.layer) ? C.BUEHNE_S : e.layer === 'DIAGONALE' ? C.MASS : C.ink;
+    ctx.strokeStyle = e.active ? C.active : e.layer === 'MASS' ? (e.guess ? C.guess : C.MASS) : ['BUEHNE', 'PODEST', 'TREPPE'].includes(e.layer) ? C.BUEHNE_S : ['DIAGONALE', 'SCHRAEGE'].includes(e.layer) ? C.MASS : C.ink;
     if (e.k === 'line') { path([e.a, e.b]); ctx.stroke(); continue; }
     path(e.pts); if (!e.open) ctx.closePath();
     if (e.fill) { ctx.fillStyle = e.layer === 'WAND' && e.active ? C.active : C[e.layer] || C.bg; ctx.fill(); }
@@ -158,7 +168,7 @@ function drawCanvas(ctx, P, f, pxmm, C = LIGHT) {
   for (const e of P.filter(e => e.k === 'text')) {
     ctx.save(); ctx.translate(...f(e.p)); ctx.rotate(e.rot);
     ctx.font = `${e.bold || e.active ? 600 : 400} ${e.size * pxmm}px system-ui, Arial, sans-serif`;
-    if (e.box) { const w = ctx.measureText(e.s).width; ctx.fillStyle = e.layer === 'DIAGONALE' ? C.BODEN : C.BUEHNE; ctx.fillRect(-w / 2 - pxmm * 0.6, -e.size * pxmm * 0.6, w + pxmm * 1.2, e.size * pxmm * 1.2); }
+    if (e.box) { const w = ctx.measureText(e.s).width; ctx.fillStyle = e.layer === 'DIAGONALE' ? C.BODEN : C[e.layer] || C.BUEHNE; ctx.fillRect(-w / 2 - pxmm * 0.6, -e.size * pxmm * 0.6, w + pxmm * 1.2, e.size * pxmm * 1.2); }
     ctx.fillStyle = e.active ? C.active : e.guess ? C.guess : C.ink; ctx.fillText(e.s, 0, 0); ctx.restore();
   }
 }
@@ -167,7 +177,7 @@ function drawCanvas(ctx, P, f, pxmm, C = LIGHT) {
 function dxf(area) {
   const P = plan(area, { mm: 0.05 }), o = [], w = (...a) => { for (let i = 0; i < a.length; i += 2) o.push(a[i], a[i + 1]); };
   const n = v => v.toFixed(4), esc = s => s.replace(/[\r\n]/g, ' ').replace(/[^\x20-\x7e]/g, c => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
-  const COL = { WAND: 7, OEFFNUNG: 4, BUEHNE: 30, PODEST: 32, TREPPE: 40, OBJEKT: 5, MASS: 8, DIAGONALE: 9, TEXT: 7, ECKE: 9 };
+  const COL = { WAND: 7, SCHRAEGE: 5, OEFFNUNG: 4, BUEHNE: 30, PODEST: 32, TREPPE: 40, OBJEKT: 5, MASS: 8, DIAGONALE: 9, TEXT: 7, ECKE: 9 };
   w(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 6, 0, 'ENDSEC', 0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, Object.keys(COL).length);
   for (const [k, c] of Object.entries(COL)) w(0, 'LAYER', 2, k, 70, 0, 62, c, 6, 'CONTINUOUS');
   w(0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
@@ -228,10 +238,10 @@ function pdf(project, areas, { images = {}, logo = null } = {}) {
     for (const e of [...P.filter(e => e.k !== 'text'), ...P.filter(e => e.k === 'text')]) {
       if (e.k === 'text') {
         const [x, y] = F(e.p), z = e.size * pt;
-        if (e.box) { const w = width(e.s, z, e.bold); c.push(`${rgb(e.layer === 'DIAGONALE' ? LIGHT.BODEN : LIGHT.BUEHNE)} rg ${N(x - w / 2 - 1.5)} ${N(y - z * 0.6)} ${N(w + 3)} ${N(z * 1.2)} re f`); }
+        if (e.box) { const w = width(e.s, z, e.bold); c.push(`${rgb(e.layer === 'DIAGONALE' ? LIGHT.BODEN : LIGHT[e.layer] || LIGHT.BUEHNE)} rg ${N(x - w / 2 - 1.5)} ${N(y - z * 0.6)} ${N(w + 3)} ${N(z * 1.2)} re f`); }
         T(x, y, z, e.s, { center: true, rot: e.rot, bold: e.bold, col: e.guess ? LIGHT.guess : LIGHT.ink }); continue;
       }
-      const pts = (e.k === 'line' ? [e.a, e.b] : e.pts).map(F), st = e.layer === 'MASS' || e.layer === 'DIAGONALE' ? LIGHT.MASS : ['BUEHNE', 'PODEST', 'TREPPE'].includes(e.layer) ? LIGHT.BUEHNE_S : LIGHT.ink;
+      const pts = (e.k === 'line' ? [e.a, e.b] : e.pts).map(F), st = ['MASS', 'DIAGONALE', 'SCHRAEGE'].includes(e.layer) ? LIGHT.MASS : ['BUEHNE', 'PODEST', 'TREPPE'].includes(e.layer) ? LIGHT.BUEHNE_S : LIGHT.ink;
       c.push(`${rgb(st)} RG ${N((e.thin || e.layer === 'MASS' ? 0.15 : 0.3) * pt)} w [${e.dash || e.guess ? '4 3' : ''}] 0 d`);
       if (e.fill) c.push(`${rgb(LIGHT[e.layer] || LIGHT.bg)} rg`);
       c.push(pts.map((p, i) => `${N(p[0])} ${N(p[1])} ${i ? 'l' : 'm'}`).join(' ') + (e.k === 'line' || e.open ? ' S' : e.layer === 'BODEN' ? ' h f' : e.fill ? ' h B' : ' h S'));
